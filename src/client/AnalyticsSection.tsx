@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentStreak, dayKey, formatMs, formatTokens, longestStreak } from './stats.ts'
 import type {
   ClientContextLike,
@@ -150,12 +150,17 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
     return unsubscribe
   }, [sessions])
 
+  // Request each missing projection once; the ids array gets a fresh
+  // identity on unrelated snapshot changes, and re-asking every time would
+  // hammer the host for sessions whose projections never become ready.
+  const attemptedProjections = useRef<Set<string>>(new Set())
   useEffect(() => {
     const ids = listState.ids as readonly string[]
     ids.forEach((id) => {
       const snapshot = listState.projectionsBySession?.[id]
-      if (!snapshot || snapshot.state !== 'ready') {
-        sessions.refreshProjections(id).catch(() => undefined)
+      if ((!snapshot || snapshot.state !== 'ready') && !attemptedProjections.current.has(id)) {
+        attemptedProjections.current.add(id)
+        sessions.refreshProjections(id).catch(() => { attemptedProjections.current.delete(id) })
       }
     })
   }, [listState.ids, sessions])
