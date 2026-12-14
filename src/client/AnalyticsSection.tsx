@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { currentStreak, dayKey, formatMs, formatTokens, longestStreak } from './stats.ts'
 import type {
   ClientContextLike,
   LocaleSeat,
@@ -114,74 +115,6 @@ function sessionModel(summary: any, projection: any, fallback: string): string {
     extractModelName(summary?.provider) ||
     ''
   return value ? String(value) : fallback
-}
-
-function dayKey(ts: number): string {
-  const d = new Date(ts)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function money(value: number): string {
-  return `$${value.toFixed(4)}`
-}
-
-function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
-  return String(Math.round(value))
-}
-
-function formatMs(value: number): string {
-  if (value >= 3_600_000) return `${(value / 3_600_000).toFixed(1)}h`
-  if (value >= 60_000) return `${(value / 60_000).toFixed(1)}m`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}s`
-  return `${Math.round(value)}ms`
-}
-
-function longestStreak(days: string[]): number {
-  if (days.length === 0) return 0
-  const sorted = [...new Set(days)].sort()
-  let best = 1
-  let cur = 1
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = new Date(sorted[i - 1] + 'T00:00:00')
-    const next = new Date(sorted[i] + 'T00:00:00')
-    const diff = (next.getTime() - prev.getTime()) / 86_400_000
-    if (diff === 1) {
-      cur += 1
-      best = Math.max(best, cur)
-    } else if (diff > 1) {
-      cur = 1
-    }
-  }
-  return best
-}
-
-function currentStreak(days: string[]): number {
-  if (days.length === 0) return 0
-  const set = new Set(days)
-  let cur = 0
-  const d = new Date()
-  // allow starting from today or yesterday
-  for (let shift = 0; shift < 2; shift++) {
-    const probe = new Date(d.getTime() - shift * 86_400_000)
-    if (set.has(dayKey(probe.getTime()))) { cur = 1; break }
-  }
-  if (cur === 0) return 0
-  let day = new Date(d.getTime() - (cur === 1 && !set.has(dayKey(d.getTime())) ? 86_400_000 : 0))
-  // walk backwards
-  let probeDate = set.has(dayKey(d.getTime())) ? d : new Date(d.getTime() - 86_400_000)
-  cur = set.has(dayKey(probeDate.getTime())) ? 1 : 0
-  while (true) {
-    const prev = new Date(probeDate.getTime() - 86_400_000)
-    if (set.has(dayKey(prev.getTime()))) {
-      cur += 1
-      probeDate = prev
-    } else {
-      break
-    }
-  }
-  return cur
 }
 
 export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {

@@ -57,6 +57,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/stats.test.mjs",
     "prepare": "tsdown"
   },
   "peerDependencies": {
