@@ -44,7 +44,6 @@ const GLYPHS = {
 
 interface InfoResponse {
   name: string
-  pluginCount: number
   model: string
   skills: string[]
   skillCount: number
@@ -292,8 +291,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const activeAspect = '1 / 1';
 
   const skills: string[] = info?.skills ?? []
-  const pluginCount = info?.pluginCount ?? 0
-  const name = info?.name ?? t('user.fallback')
+  const name = info?.name ? info.name : t('user.fallback')
 
   // insights
   const insights: string[] = []

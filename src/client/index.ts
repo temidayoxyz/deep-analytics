@@ -32,7 +32,6 @@ export function apply(ctx: any): void {
     locale: NS,
     inject: () => ({
       sessions: ctx.sessions,
-      fetchInfo: () => fetch('/dsh-deep-analytics/info', { credentials: 'same-origin' }).then((response) => response.json()),
     }),
   }, AnalyticsSection))
 }
