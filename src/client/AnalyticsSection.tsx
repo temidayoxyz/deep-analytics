@@ -7,10 +7,6 @@ import type {
 } from './harness-types.ts'
 
 const PANEL = 'dsh-deep-analytics'
-const INPUT_RATE = 0.14
-const CACHE_READ_RATE = 0.014
-const CACHE_WRITE_RATE = 0.14
-const OUTPUT_RATE = 0.28
 
 export interface AnalyticsIconProps { size?: number; active?: boolean }
 
@@ -79,7 +75,9 @@ function sumTokens(b: TokenBuckets): number {
 function sessionTime(summary: any): number {
   const raw = summary?.updatedAt ?? summary?.lastUpdatedAt ?? summary?.time
   const parsed = typeof raw === 'number' ? raw : (raw ? Date.parse(raw) : NaN)
-  return Number.isFinite(parsed) ? parsed : Date.now()
+  // Unknown times stay 0 (callers filter them out) instead of inventing
+  // activity "today" for sessions whose timestamps the host did not report.
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 function sessionCreated(summary: any): number {
@@ -112,7 +110,8 @@ function sessionModel(summary: any, projection: any, fallback: string): string {
     extractModelName(lastUsed) ||
     extractModelName(summary?.model) ||
     extractModelName(summary?.defaultModel) ||
-    extractModelName(summary?.provider) ||
+    // Deliberately no provider fallback: a provider id is not a model, and
+    // counting it as one collapses the model breakdown into providers.
     ''
   return value ? String(value) : fallback
 }
@@ -157,7 +156,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
     const created = sessionCreated(summary)
     const time = sessionTime(summary)
     const sessionStats = projection?.values?.sessionStats ?? summary?.projectionValues?.sessionStats ?? summary?.sessionStats ?? {}
-    const duration = (Number(sessionStats?.llmMs ?? 0) + Number(sessionStats?.toolMs ?? 0)) || Math.max(0, time - created)
+    const duration = (Number(sessionStats?.llmMs ?? 0) + Number(sessionStats?.toolMs ?? 0)) || (created > 0 ? Math.max(0, time - created) : 0)
     const turnsRaw = sessionStats?.turns ?? 0
     const stepsRaw = sessionStats?.steps ?? 0
     return {
@@ -178,13 +177,9 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const totalSteps = conversations.reduce((sum, c) => sum + c.steps, 0)
   const totalTokens = conversations.reduce((sum, c) => sum + c.tokens, 0)
   const peakTokens = conversations.reduce((max, c) => Math.max(max, c.tokens), 0)
-  let longestTask = conversations.reduce((max, c) => Math.max(max, c.durationMs), 0)
-  const timestamps = conversations.map((c) => c.time).filter((value) => Number.isFinite(value))
-  const firstTime = timestamps.length ? Math.min(...timestamps) : 0
-  const lastTime = timestamps.length ? Math.max(...timestamps) : 0
-  const totalSpanMs = Math.max(1, lastTime - firstTime)
-  if (longestTask <= 0) longestTask = totalSpanMs
-  const totalDurationMs = conversations.reduce((sum, c) => sum + c.durationMs, 0) > 0 ? conversations.reduce((sum, c) => sum + c.durationMs, 0) : totalSpanMs
+  // Unknown durations stay unknown (0): falling back to the first→last
+  // activity span would label months of wall-clock as one "task".
+  const longestTask = conversations.reduce((max, c) => Math.max(max, c.durationMs), 0)
 
   const totalDecodeTokens = conversations.reduce((sum, c) => sum + (Number((listState.byId?.[c.id]?.projectionValues ?? listState.projectionsBySession?.[c.id]?.values)?.sessionStats?.decodeTokens ?? 0)), 0)
   const totalDecodeMs = conversations.reduce((sum, c) => sum + (Number((listState.byId?.[c.id]?.projectionValues ?? listState.projectionsBySession?.[c.id]?.values)?.sessionStats?.decodeMs ?? 0)), 0)
@@ -193,15 +188,18 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const totalUncached = conversations.reduce((s, c) => s + c.buckets.uncachedInputTokens, 0)
   const cacheHit = totalCacheRead + totalUncached > 0 ? (totalCacheRead / (totalCacheRead + totalUncached)) * 100 : 0
 
-  const durations = conversations.filter((c) => c.durationMs > 0)
+  // Activity means recorded turns or tokens at a known time. Empty/system
+  // sessions must not manufacture streaks, months, or heatmap cells.
+  const activeConversations = conversations.filter((c) => c.time > 0 && (c.turns > 0 || c.tokens > 0))
 
-  const days = conversations.map((c) => dayKey(c.time))
+  const days = activeConversations.map((c) => dayKey(c.time))
   const ls = longestStreak(days)
   const cs = currentStreak(days)
 
   // model aggregation
   const modelCounts: Record<string, number> = {}
   conversations.forEach((c) => {
+    if (c.tokens <= 0) return
     const key = c.model || (info?.model ?? 'Unknown')
     modelCounts[key] = (modelCounts[key] ?? 0) + c.tokens
   })
@@ -214,9 +212,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
   // heatmap (last 52 weeks)
   const countsByDay: Record<string, number> = {}
-  conversations.forEach((c) => {
-    const hasActivity = c.turns > 0 || c.tokens > 0
-    if (!hasActivity) return
+  activeConversations.forEach((c) => {
     const k = dayKey(c.time)
     countsByDay[k] = (countsByDay[k] ?? 0) + 1
   })
@@ -236,7 +232,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const maxWeekCount = Math.max(1, ...weekCounts);
 
   const monthCounts = Array(12).fill(0);
-  conversations.forEach((c) => { monthCounts[new Date(c.time).getMonth()] += 1; });
+  activeConversations.forEach((c) => { monthCounts[new Date(c.time).getMonth()] += 1; });
   const maxMonthCount = Math.max(1, ...monthCounts);
 
   let cumulativeRunning = 0;
@@ -255,12 +251,13 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
     if (label !== previousMonth) { monthLabels[w] = label; previousMonth = label; }
   }
 
+  const maxDayLevel = Math.max(1, ...cells.map((x) => x.count));
   const activityCells = cells.map((cell, idx) => {
     const weekCount = weekCounts[Math.floor(idx / 7)];
     const monthCount = monthCounts[new Date(cell.date + 'T00:00:00').getMonth()];
     const cumulativeCount = cumulativeDayCounts[idx];
     let count = cell.count;
-    let maxForLevel = Math.max(1, ...cells.map((x) => x.count));
+    let maxForLevel = maxDayLevel;
     if (activityFilter === 'weekly') { count = weekCount; maxForLevel = maxWeekCount; }
     if (activityFilter === 'monthly') { count = monthCount; maxForLevel = maxMonthCount; }
     if (activityFilter === 'cumulative') { count = cumulativeCount; maxForLevel = cumulativeTotal; }
@@ -410,9 +407,6 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
             skills.map((skill, idx) => (
               <div className='da-bar-row' key={`${skill}-${idx}`}>
                 <div className='da-bar-label'>{skill}</div>
-                <div className='da-bar-track'>
-                  <div className='da-bar-fill' style={{ width: `${100 - idx * 12}%` }} />
-                </div>
               </div>
             ))
           )}
