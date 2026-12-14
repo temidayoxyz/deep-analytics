@@ -20,6 +20,28 @@ export function AnalyticsIcon(props: AnalyticsIconProps = {}) {
   )
 }
 
+/** Inline card glyph (replaces the former CDN icon font dependency). */
+function CardGlyph({ d }: { d: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }}>
+      <path d={d} />
+    </svg>
+  )
+}
+
+const GLYPHS = {
+  chat: 'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z',
+  star: 'M12 2l2.4 7.2H22l-6 4.8 2.3 7-6.3-4.5-6.3 4.5L8 14 2 9.2h7.6z',
+  zap: 'M13 2 3 14h7l-1 8 10-12h-7l1-8z',
+  listCheck: 'M3 6l2 2 4-4M8 6h13M3 13l2 2 4-4M8 13h13M8 20h13',
+  infinity: 'M12 12c-2-2.5-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.5 6-4zm0 0c2 2.5 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.5-6 4z',
+  database: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  graph: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  clock: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3',
+  calendar: 'M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M9 16l2 2 4-4',
+  fire: 'M12 22c4 0 7-2.7 7-6.5 0-2.5-1.5-4.5-3-6-.3 1.2-1 2-2 2.5C13.6 8 13 4.5 10 2c.3 3-1 4.8-2.5 6.5C6.4 9.8 5 11.8 5 15.5 5 19.3 8 22 12 22z',
+} as const
+
 interface InfoResponse {
   name: string
   pluginCount: number
@@ -300,7 +322,6 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
   return (
     <div className='da-section' style={{ width: '100%', maxHeight: '100vh', overflowY: 'auto', overflowX: 'hidden', paddingBottom: 48 }}>
-      <link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css' />
       <div className='da-header'>
         <div className='da-greeting'>{t('greeting', { name })}</div>
         <h1>{t('title')}</h1>
@@ -308,16 +329,16 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       </div>
 
       <div className='da-grid'>
-        <div className='da-card'><div className='label'><i className='bi bi-chat-dots' /> {t('card.turns')}</div><div className='value'>{totalTurns.toLocaleString()}</div><div className='sub'>{t('card.turns.sub', { count: conversations.length, word: t(conversations.length === 1 ? 'word.conversation' : 'word.conversations') })}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-stars' /> {t('card.skills')}</div><div className='value'>{info?.skillCount ?? 0}</div><div className='sub'>{t('card.skills.sub')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-lightning' /> {t('card.toks')}</div><div className='value'>{avgTokPerSec.toFixed(1)}</div><div className='sub'>{t('card.toks.sub')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-list-check' /> {t('card.steps')}</div><div className='value'>{totalSteps.toLocaleString()}</div><div className='sub'>{t('card.steps.sub')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-infinity' /> {t('card.tokens')}</div><div className='value'>{formatTokens(totalTokens)}</div><div className='sub'>{t('card.tokens.sub', { count: totalTokens.toLocaleString() })}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-database' /> {t('card.cache')}</div><div className='value'>{cacheHit.toFixed(1)}%</div><div className='sub'>{t('card.cache.sub')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-graph-up-arrow' /> {t('card.peak')}</div><div className='value'>{formatTokens(peakTokens)}</div><div className='sub'>{t('card.peak.sub', { count: peakTokens.toLocaleString() })}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-clock-history' /> {t('card.longestTask')}</div><div className='value'>{formatMs(longestTask)}</div><div className='sub'>{t('card.longestTask.sub')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-calendar-check' /> {t('card.longestStreak')}</div><div className='value'>{ls}</div><div className='sub'>{t('card.days')}</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-fire' /> {t('card.currentStreak')}</div><div className='value'>{cs}</div><div className='sub'>{t('card.days')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.chat} /> {t('card.turns')}</div><div className='value'>{totalTurns.toLocaleString()}</div><div className='sub'>{t('card.turns.sub', { count: conversations.length, word: t(conversations.length === 1 ? 'word.conversation' : 'word.conversations') })}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.star} /> {t('card.skills')}</div><div className='value'>{info?.skillCount ?? 0}</div><div className='sub'>{t('card.skills.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.zap} /> {t('card.toks')}</div><div className='value'>{avgTokPerSec.toFixed(1)}</div><div className='sub'>{t('card.toks.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.listCheck} /> {t('card.steps')}</div><div className='value'>{totalSteps.toLocaleString()}</div><div className='sub'>{t('card.steps.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.infinity} /> {t('card.tokens')}</div><div className='value'>{formatTokens(totalTokens)}</div><div className='sub'>{t('card.tokens.sub', { count: totalTokens.toLocaleString() })}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.database} /> {t('card.cache')}</div><div className='value'>{cacheHit.toFixed(1)}%</div><div className='sub'>{t('card.cache.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.graph} /> {t('card.peak')}</div><div className='value'>{formatTokens(peakTokens)}</div><div className='sub'>{t('card.peak.sub', { count: peakTokens.toLocaleString() })}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.clock} /> {t('card.longestTask')}</div><div className='value'>{formatMs(longestTask)}</div><div className='sub'>{t('card.longestTask.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.calendar} /> {t('card.longestStreak')}</div><div className='value'>{ls}</div><div className='sub'>{t('card.days')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.fire} /> {t('card.currentStreak')}</div><div className='value'>{cs}</div><div className='sub'>{t('card.days')}</div></div>
       </div>
 
       <div className='da-panel'>

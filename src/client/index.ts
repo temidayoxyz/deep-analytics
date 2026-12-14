@@ -16,12 +16,7 @@ export function apply(ctx: any): void {
     tag.dataset.pluginCss = 'dsh-deep-analytics/section.css'
     tag.textContent = SECTION_STYLES
     document.head.appendChild(tag)
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css'
-    link.dataset.plugin = 'dsh-deep-analytics'
-    document.head.appendChild(link)
-    return () => { tag.remove(); link.remove() }
+    return () => { tag.remove() }
   }, 'analytics: stylesheet')
 
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
