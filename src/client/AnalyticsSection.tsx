@@ -168,7 +168,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       tokens,
       turns: Number(turnsRaw) || 0,
       steps: Number(stepsRaw) || 0,
-      model: sessionModel(summary, projection, info?.model ?? 'Unknown'),
+      model: sessionModel(summary, projection, info?.model ?? t('models.unknown')),
       durationMs: duration,
     }
   }), [listState, info?.model])
@@ -200,7 +200,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const modelCounts: Record<string, number> = {}
   conversations.forEach((c) => {
     if (c.tokens <= 0) return
-    const key = c.model || (info?.model ?? 'Unknown')
+    const key = c.model || (info?.model ?? t('models.unknown'))
     modelCounts[key] = (modelCounts[key] ?? 0) + c.tokens
   })
   const models = Object.entries(modelCounts).sort((a, b) => b[1] - a[1])
@@ -271,19 +271,31 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
   const skills: string[] = info?.skills ?? []
   const pluginCount = info?.pluginCount ?? 0
-  const name = info?.name ?? 'User'
+  const name = info?.name ?? t('user.fallback')
 
   // insights
   const insights: string[] = []
   if (conversations.length > 0) {
-    insights.push(`You have ${conversations.length} conversations with ${formatTokens(totalTokens)} total tokens.`)
-    insights.push(`Average cache hit is ${cacheHit.toFixed(1)}%, indicating ${cacheHit > 50 ? 'strong' : 'moderate'} reuse of cached tokens.`)
-    insights.push(`Your longest streak is ${ls} day${ls === 1 ? '' : 's'}; current streak is ${cs} day${cs === 1 ? '' : 's'}.`)
-    if (models.length > 0) insights.push(`Most-used model is ${models[0][0]} with ${formatTokens(models[0][1])} tokens.`)
-    if (totalTurns > 0) insights.push(`Average ${ (totalTokens / Math.max(1, totalTurns)).toFixed(0) } tokens per turn.`)
-    if (longestTask > 0) insights.push(`Longest task took ${formatMs(longestTask)}.`)
+    insights.push(t('insight.conversations', {
+      count: conversations.length,
+      word: t(conversations.length === 1 ? 'word.conversation' : 'word.conversations'),
+      tokens: formatTokens(totalTokens),
+    }))
+    insights.push(t('insight.cache', {
+      pct: cacheHit.toFixed(1),
+      quality: t(cacheHit > 50 ? 'insight.quality.strong' : 'insight.quality.moderate'),
+    }))
+    insights.push(t('insight.streaks', {
+      longest: ls,
+      longestWord: t(ls === 1 ? 'word.day' : 'word.days'),
+      current: cs,
+      currentWord: t(cs === 1 ? 'word.day' : 'word.days'),
+    }))
+    if (models.length > 0) insights.push(t('insight.model', { model: models[0][0], tokens: formatTokens(models[0][1]) }))
+    if (totalTurns > 0) insights.push(t('insight.perTurn', { avg: (totalTokens / Math.max(1, totalTurns)).toFixed(0) }))
+    if (longestTask > 0) insights.push(t('insight.longest', { time: formatMs(longestTask) }))
   } else {
-    insights.push('No activity yet. Start a conversation to see analytics.')
+    insights.push(t('insight.empty'))
   }
 
   return (
@@ -296,16 +308,16 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       </div>
 
       <div className='da-grid'>
-        <div className='da-card'><div className='label'><i className='bi bi-chat-dots' /> {t('card.turns')}</div><div className='value'>{totalTurns.toLocaleString()}</div><div className='sub'>{conversations.length} conversations</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-stars' /> {t('card.skills')}</div><div className='value'>{info?.skillCount ?? 0}</div><div className='sub'>configured skills</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-lightning' /> {t('card.toks')}</div><div className='value'>{avgTokPerSec.toFixed(1)}</div><div className='sub'>decode tokens per second</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-list-check' /> {t('card.steps')}</div><div className='value'>{totalSteps.toLocaleString()}</div><div className='sub'>across all turns</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-infinity' /> {t('card.tokens')}</div><div className='value'>{formatTokens(totalTokens)}</div><div className='sub'>{totalTokens.toLocaleString()} tokens</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-database' /> {t('card.cache')}</div><div className='value'>{cacheHit.toFixed(1)}%</div><div className='sub'>cache read / input</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-graph-up-arrow' /> {t('card.peak')}</div><div className='value'>{formatTokens(peakTokens)}</div><div className='sub'>{peakTokens.toLocaleString()} tokens</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-clock-history' /> {t('card.longestTask')}</div><div className='value'>{formatMs(longestTask)}</div><div className='sub'>single task</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-calendar-check' /> {t('card.longestStreak')}</div><div className='value'>{ls}</div><div className='sub'>days</div></div>
-        <div className='da-card'><div className='label'><i className='bi bi-fire' /> {t('card.currentStreak')}</div><div className='value'>{cs}</div><div className='sub'>days</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-chat-dots' /> {t('card.turns')}</div><div className='value'>{totalTurns.toLocaleString()}</div><div className='sub'>{t('card.turns.sub', { count: conversations.length, word: t(conversations.length === 1 ? 'word.conversation' : 'word.conversations') })}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-stars' /> {t('card.skills')}</div><div className='value'>{info?.skillCount ?? 0}</div><div className='sub'>{t('card.skills.sub')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-lightning' /> {t('card.toks')}</div><div className='value'>{avgTokPerSec.toFixed(1)}</div><div className='sub'>{t('card.toks.sub')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-list-check' /> {t('card.steps')}</div><div className='value'>{totalSteps.toLocaleString()}</div><div className='sub'>{t('card.steps.sub')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-infinity' /> {t('card.tokens')}</div><div className='value'>{formatTokens(totalTokens)}</div><div className='sub'>{t('card.tokens.sub', { count: totalTokens.toLocaleString() })}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-database' /> {t('card.cache')}</div><div className='value'>{cacheHit.toFixed(1)}%</div><div className='sub'>{t('card.cache.sub')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-graph-up-arrow' /> {t('card.peak')}</div><div className='value'>{formatTokens(peakTokens)}</div><div className='sub'>{t('card.peak.sub', { count: peakTokens.toLocaleString() })}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-clock-history' /> {t('card.longestTask')}</div><div className='value'>{formatMs(longestTask)}</div><div className='sub'>{t('card.longestTask.sub')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-calendar-check' /> {t('card.longestStreak')}</div><div className='value'>{ls}</div><div className='sub'>{t('card.days')}</div></div>
+        <div className='da-card'><div className='label'><i className='bi bi-fire' /> {t('card.currentStreak')}</div><div className='value'>{cs}</div><div className='sub'>{t('card.days')}</div></div>
       </div>
 
       <div className='da-panel'>
@@ -320,6 +332,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
                 <button
                   key={filter}
                   type='button'
+                  aria-pressed={activityFilter === filter}
                   onClick={() => setActivityFilter(filter as any)}
                   style={{
                     padding: '4px 10px',
@@ -332,7 +345,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
                     textTransform: 'capitalize',
                   }}
                 >
-                  {filter}
+                  {t(`filter.${filter}`)}
                 </button>
               ))}
             </div>
@@ -367,7 +380,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       <div className='da-two'>
         <div className='da-panel'>
           <h3>{t('models.title')}</h3>
-          <div className='sub'>Token usage by model</div>
+          <div className='sub'>{t('models.sub')}</div>
           {models.length === 0 || totalModelTokens <= 1 ? (
             <div className='da-empty'>{t('models.empty')}</div>
           ) : (
@@ -400,7 +413,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
         <div className='da-panel'>
           <h3>{t('skills.title')}</h3>
-          <div className='sub'>{skills.length > 0 ? 'Configured skills' : 'Skills discovered from your environment'}</div>
+          <div className='sub'>{skills.length > 0 ? t('skills.sub.configured') : t('skills.sub.discovered')}</div>
           {skills.length === 0 ? (
             <div className='da-empty'>{t('skills.empty')}</div>
           ) : (
@@ -415,7 +428,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
       <div className='da-panel'>
         <h3>{t('timeline.title')}</h3>
-        <div className='sub'>Tokens per conversation over time</div>
+        <div className='sub'>{t('timeline.sub')}</div>
         {timeline.length === 0 || totalTokens === 0 ? (
           <div className='da-empty'>{t('timeline.empty')}</div>
         ) : (

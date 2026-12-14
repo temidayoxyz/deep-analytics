@@ -1,6 +1,6 @@
 import type { ClientContextLike } from './harness-types.ts'
 import { AnalyticsSection, AnalyticsIcon } from './AnalyticsSection.tsx'
-import { en, NS } from './locales.ts'
+import { en, NS, zh } from './locales.ts'
 import { SECTION_STYLES } from './styles.ts'
 
 export const PANEL_ID = 'deep-analytics'
@@ -8,7 +8,7 @@ export const PANEL_ID = 'deep-analytics'
 export const inject = ['sessions', 'slots', 'locale']
 
 export function apply(ctx: any): void {
-  ctx.effect(() => ctx.locale.register(NS, { en }), 'analytics: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'analytics: dictionaries')
 
   ctx.effect(() => {
     const tag = document.createElement('style')

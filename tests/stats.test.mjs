@@ -66,3 +66,18 @@ describe('currentStreak', () => {
     assert.equal(currentStreak([], now), 0)
   })
 })
+
+describe('locales', () => {
+  test('en and zh are key-identical with non-empty copy', async () => {
+    const { en, zh } = await import('../src/client/locales.ts')
+    assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+    for (const value of Object.values(en)) {
+      assert.equal(typeof value, 'string')
+      assert.ok(value.length > 0)
+    }
+    for (const value of Object.values(zh)) {
+      assert.equal(typeof value, 'string')
+      assert.ok(value.length > 0)
+    }
+  })
+})
