@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { currentStreak, dayKey, formatMs, formatTokens, longestStreak } from '../src/client/stats.ts'
+import { activeConversations, activityDays, currentStreak, dayKey, formatMs, formatTokens, isActiveConversation, longestStreak } from '../src/client/stats.ts'
 
 const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime()
 const key = (y, m, d) => dayKey(local(y, m, d))
@@ -64,6 +64,29 @@ describe('currentStreak', () => {
   test('no recent activity is zero', () => {
     assert.equal(currentStreak([key(2026, 3, 1)], now), 0)
     assert.equal(currentStreak([], now), 0)
+  })
+})
+
+describe('activity definition', () => {
+  const t = local(2026, 3, 10)
+
+  test('requires a known time and recorded turns or tokens', () => {
+    assert.equal(isActiveConversation({ time: t, turns: 1, tokens: 0 }), true)
+    assert.equal(isActiveConversation({ time: t, turns: 0, tokens: 5 }), true)
+    assert.equal(isActiveConversation({ time: t, turns: 0, tokens: 0 }), false)
+    assert.equal(isActiveConversation({ time: 0, turns: 3, tokens: 9 }), false)
+  })
+
+  test('empty and unknown-time sessions manufacture no streaks or days', () => {
+    const list = [
+      { time: t, turns: 0, tokens: 0 },
+      { time: 0, turns: 2, tokens: 2 },
+      { time: local(2026, 3, 9), turns: 1, tokens: 0 },
+      { time: local(2026, 3, 10), turns: 0, tokens: 7 },
+    ]
+    assert.equal(activeConversations(list).length, 2)
+    assert.deepEqual(activityDays(list), [key(2026, 3, 9), key(2026, 3, 10)])
+    assert.equal(currentStreak(activityDays(list), t), 2)
   })
 })
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { currentStreak, dayKey, formatMs, formatTokens, longestStreak } from './stats.ts'
+import { activeConversations, currentStreak, dayKey, formatMs, formatTokens, longestStreak } from './stats.ts'
 import type {
   ClientContextLike,
   LocaleSeat,
@@ -214,11 +214,10 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const totalUncached = conversations.reduce((s, c) => s + c.buckets.uncachedInputTokens, 0)
   const cacheHit = totalCacheRead + totalUncached > 0 ? (totalCacheRead / (totalCacheRead + totalUncached)) * 100 : 0
 
-  // Activity means recorded turns or tokens at a known time. Empty/system
-  // sessions must not manufacture streaks, months, or heatmap cells.
-  const activeConversations = conversations.filter((c) => c.time > 0 && (c.turns > 0 || c.tokens > 0))
+  // One shared activity definition (stats.ts) for streaks, months, heatmap.
+  const active = activeConversations(conversations)
 
-  const days = activeConversations.map((c) => dayKey(c.time))
+  const days = active.map((c) => dayKey(c.time))
   const ls = longestStreak(days)
   const cs = currentStreak(days)
 
@@ -238,7 +237,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
 
   // heatmap (last 52 weeks)
   const countsByDay: Record<string, number> = {}
-  activeConversations.forEach((c) => {
+  active.forEach((c) => {
     const k = dayKey(c.time)
     countsByDay[k] = (countsByDay[k] ?? 0) + 1
   })
@@ -258,7 +257,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const maxWeekCount = Math.max(1, ...weekCounts);
 
   const monthCounts = Array(12).fill(0);
-  activeConversations.forEach((c) => { monthCounts[new Date(c.time).getMonth()] += 1; });
+  active.forEach((c) => { monthCounts[new Date(c.time).getMonth()] += 1; });
   const maxMonthCount = Math.max(1, ...monthCounts);
 
   let cumulativeRunning = 0;

@@ -26,6 +26,33 @@ export function formatMs(value: number): string {
   return `${Math.round(value)}ms`
 }
 
+/** The fields activity attribution needs from a conversation record. */
+export interface ActivityConversation {
+  time: number
+  turns: number
+  tokens: number
+}
+
+/**
+ * The one activity definition every view shares (heatmap, streaks, months):
+ * a session counts on its last-updated day when it recorded at least one
+ * turn or billed token, at a known time. Empty/system sessions and
+ * unknown-time sessions never manufacture activity.
+ */
+export function isActiveConversation(conversation: ActivityConversation): boolean {
+  return conversation.time > 0 && (conversation.turns > 0 || conversation.tokens > 0)
+}
+
+/** The active subset of a conversation list, in input order. */
+export function activeConversations<T extends ActivityConversation>(list: readonly T[]): T[] {
+  return list.filter(isActiveConversation)
+}
+
+/** Activity day keys for a conversation list, in input order. */
+export function activityDays(list: readonly ActivityConversation[]): string[] {
+  return activeConversations(list).map((conversation) => dayKey(conversation.time))
+}
+
 function startOfDay(ts: number): Date {
   const d = new Date(ts)
   d.setHours(0, 0, 0, 0)
