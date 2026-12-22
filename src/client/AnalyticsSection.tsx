@@ -86,6 +86,7 @@ interface CpuResponse {
 interface ActivityDay {
   turns: number
   sessions: number
+  tokens?: number
 }
 
 interface ActivityResponse {
@@ -267,14 +268,18 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       for (const [date, raw] of Object.entries(activity.days ?? {})) {
         const turns = Number(raw?.turns) || 0
         const sessions = Number(raw?.sessions) || 0
-        if (turns > 0) map.set(date, { sessions, turns, tokens: 0 })
+        const tokens = Number(raw?.tokens) || 0
+        if (turns > 0 || tokens > 0) map.set(date, { sessions, turns, tokens })
       }
       return map
     }
     return dayActivity(conversations)
   })()
   const activityDays = activity !== null
-    ? Object.keys(activity.days ?? {}).filter((date) => (Number(activity.days?.[date]?.turns) || 0) > 0)
+    ? Object.keys(activity.days ?? {}).filter((date) => {
+        const day = activity.days?.[date]
+        return (Number(day?.turns) || 0) > 0 || (Number(day?.tokens) || 0) > 0
+      })
     : active.map((c) => dayKey(c.time))
   const ls = longestStreak(activityDays)
   const cs = currentStreak(activityDays)
