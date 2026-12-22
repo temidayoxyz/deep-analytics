@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { activeConversations, activityDays, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, daysBefore, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, monthStartMs, sessionTimeOf, totalTokens, weekColumns, weekKey, weekMonthLabels, weekdayIndex, workOf } from '../src/client/stats.ts'
+import { ACTIVITY_FIRST_YEAR, activeConversations, activityDays, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, daysBefore, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, monthStartMs, sessionTimeOf, totalTokens, turnActivityByDay, turnDaysOfLog, weekColumns, weekKey, weekMonthLabels, weekMonthSpans, weekdayIndex, workOf, yearlyActivity } from '../src/client/stats.ts'
 
 const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime()
 const key = (y, m, d) => dayKey(local(y, m, d))
@@ -122,6 +122,100 @@ describe('activity intensity', () => {
     assert.deepEqual([...byDay.keys()], [key(2026, 3, 10), key(2026, 3, 9)])
     assert.deepEqual(byDay.get(key(2026, 3, 10)), { sessions: 2, turns: 3, tokens: 15 })
     assert.deepEqual(byDay.get(key(2026, 3, 9)), { sessions: 1, turns: 0, tokens: 7 })
+  })
+})
+
+describe('turn activity from session logs', () => {
+  const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime()
+
+  test('counts only turn/start events on their local calendar day', () => {
+    const days = turnDaysOfLog([
+      { seq: 0, type: 'turn/start', time: at(2026, 12, 14, 9) },
+      { seq: 1, type: 'user/message', time: at(2026, 12, 14, 9) },
+      { seq: 2, type: 'turn/end', time: at(2026, 12, 14, 10) },
+      { seq: 3, type: 'turn/start', time: at(2026, 12, 15, 23) },
+      { seq: 4, type: 'turn/start', time: at(2026, 12, 15, 23, 59) },
+      { seq: 5, type: 'turn/start', time: 0 },
+      { seq: 6, type: 'turn/start', time: NaN },
+    ])
+    assert.deepEqual([...days.entries()], [
+      [key(2026, 12, 14), 1],
+      [key(2026, 12, 15), 2],
+    ])
+  })
+
+  test('skips the fork-inherited prefix so seeded sessions cannot double-count', () => {
+    const events = [
+      { seq: 0, type: 'turn/start', time: at(2026, 12, 1) },
+      { seq: 1, type: 'turn/start', time: at(2026, 12, 2) },
+      { seq: 2, type: 'turn/start', time: at(2026, 12, 3) },
+    ]
+    assert.deepEqual([...turnDaysOfLog(events, 2).entries()], [[key(2026, 12, 3), 1]])
+    assert.deepEqual([...turnDaysOfLog(events, 3).entries()], [])
+  })
+
+  test('aggregates turns and distinct sessions per day', () => {
+    const byDay = turnActivityByDay([
+      {
+        events: [
+          { seq: 0, type: 'turn/start', time: at(2026, 12, 14, 9) },
+          { seq: 1, type: 'turn/start', time: at(2026, 12, 14, 10) },
+        ],
+      },
+      {
+        events: [
+          { seq: 0, type: 'turn/start', time: at(2026, 12, 14, 8) },
+          { seq: 1, type: 'turn/start', time: at(2026, 12, 14, 11) },
+          { seq: 2, type: 'turn/start', time: at(2026, 12, 15, 9) },
+        ],
+        inheritedEventCount: 1,
+      },
+      {
+        events: [{ seq: 0, type: 'turn/start', time: at(2026, 12, 14, 12) }],
+        inheritedEventCount: 1,
+      },
+    ])
+    assert.deepEqual(byDay.get(key(2026, 12, 14)), { turns: 3, sessions: 2 })
+    assert.deepEqual(byDay.get(key(2026, 12, 15)), { turns: 1, sessions: 1 })
+    assert.equal(byDay.size, 2)
+  })
+})
+
+describe('yearlyActivity', () => {
+  const day = (turns) => ({ sessions: 1, turns, tokens: 0 })
+
+  test('starts at 2026 and ignores years before the first year', () => {
+    const byDay = new Map([
+      [key(2025, 12, 31), day(9)],
+      [key(2026, 12, 14), day(2)],
+      [key(2026, 12, 15), day(4)],
+    ])
+    assert.equal(ACTIVITY_FIRST_YEAR, 2026)
+    assert.deepEqual(yearlyActivity(byDay, local(2026, 12, 22)), [
+      { year: 2026, total: 6, activeDays: 2, current: true },
+    ])
+  })
+
+  test('lists every year upward and marks the current year', () => {
+    const byDay = new Map([
+      [key(2026, 1, 5), day(1)],
+      [key(2027, 2, 3), day(3)],
+      [key(2028, 3, 4), day(5)],
+    ])
+    assert.deepEqual(yearlyActivity(byDay, local(2027, 6, 1), 2026), [
+      { year: 2026, total: 1, activeDays: 1, current: false },
+      { year: 2027, total: 3, activeDays: 1, current: true },
+      { year: 2028, total: 5, activeDays: 1, current: false },
+    ])
+  })
+
+  test('years with no activity are still listed', () => {
+    const years = yearlyActivity(new Map(), local(2028, 1, 1), 2026)
+    assert.deepEqual(years.map((entry) => [entry.year, entry.total, entry.current]), [
+      [2026, 0, false],
+      [2027, 0, false],
+      [2028, 0, true],
+    ])
   })
 })
 
@@ -256,6 +350,79 @@ describe('host route', () => {
     const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
     assert.match(source, /auth:\s*'required'/)
     assert.match(source, /\/dsh-deep-analytics\/cpu/)
+    assert.match(source, /\/dsh-deep-analytics\/activity/)
+    assert.match(source, /sessionQuery/)
+  })
+
+  test('activity route aggregates turn/start events per local day and skips inherited prefixes', async () => {
+    const { apply } = await import('../src/index.ts')
+    let route
+    let cleanup
+    const sessionQuery = {
+      listSessions: async () => [{ header: { id: 's1' } }, { header: { id: 's2' } }],
+      observeSession: async (id) => {
+        if (id === 's1') {
+          return {
+            inheritedEventCount: 0,
+            events: [
+              { seq: 0, type: 'turn/start', time: new Date(2026, 11, 14, 9).getTime() },
+              { seq: 1, type: 'user/message', time: new Date(2026, 11, 14, 10).getTime() },
+              { seq: 2, type: 'turn/start', time: new Date(2026, 11, 15, 9).getTime() },
+            ],
+            [Symbol.dispose]() {},
+          }
+        }
+        return {
+          inheritedEventCount: 1,
+          events: [
+            { seq: 0, type: 'turn/start', time: new Date(2026, 11, 14, 9).getTime() },
+            { seq: 1, type: 'turn/start', time: new Date(2026, 11, 14, 11).getTime() },
+            { seq: 2, type: 'turn/start', time: new Date(2026, 11, 14, 12).getTime() },
+          ],
+          [Symbol.dispose]() {},
+        }
+      },
+    }
+    const scope = {
+      webServer: {
+        register(definition) {
+          route = definition
+          return () => {}
+        },
+      },
+      sessions: { list: () => [] },
+      skills: { list: async () => [] },
+      agentDefaultModel: { currentSelection: () => ({ model: 'test-model' }) },
+      get(name) {
+        return name === 'sessionQuery' ? sessionQuery : undefined
+      },
+      effect(apply) {
+        cleanup = apply()
+        return cleanup
+      },
+    }
+    apply({ inject: (_deps, callback) => callback(scope) })
+    assert.equal(route.auth, 'required')
+
+    const response = await new Promise((resolve) => {
+      route.handler(
+        { url: '/dsh-deep-analytics/activity', method: 'GET' },
+        {
+          writeHead(status) {
+            this.status = status
+          },
+          end(text) {
+            resolve({ status: this.status, body: JSON.parse(text) })
+          },
+        },
+      )
+    })
+    cleanup?.()
+    assert.equal(response.status, 200)
+    assert.equal(response.body.firstYear, 2026)
+    assert.equal(response.body.failedSessions, 0)
+    assert.deepEqual(response.body.days[key(2026, 12, 14)], { turns: 3, sessions: 2 })
+    assert.deepEqual(response.body.days[key(2026, 12, 15)], { turns: 1, sessions: 1 })
   })
 })
 
@@ -295,6 +462,23 @@ describe('weekColumns', () => {
 
   test('empty input yields no columns', () => {
     assert.deepEqual(weekColumns([], 1), [])
+  })
+})
+
+describe('weekMonthSpans', () => {
+  test('spans each month through the column before the next month starts', () => {
+    const cell = (date) => ({ date })
+    const columns = [
+      [cell('2026-01-26')],
+      [cell('2026-02-02')],
+      [cell('2026-02-09')],
+      [cell('2026-03-02')],
+    ]
+    assert.deepEqual(weekMonthSpans(columns, 'en-US'), [
+      { label: 'Jan', start: 0, span: 1 },
+      { label: 'Feb', start: 1, span: 2 },
+      { label: 'Mar', start: 3, span: 1 },
+    ])
   })
 })
 

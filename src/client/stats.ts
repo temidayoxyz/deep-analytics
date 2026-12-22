@@ -5,6 +5,9 @@
  * plain conversation records and renders what these helpers compute.
  */
 
+/** First year shown in the yearly (cumulative) activity list. */
+export const ACTIVITY_FIRST_YEAR = 2026
+
 /** Local-calendar day key (`YYYY-MM-DD`) for an instant. */
 export function dayKey(ts: number): string {
   const d = new Date(ts)
@@ -234,6 +237,94 @@ export function dayActivity(list: readonly ActivityConversation[]): Map<string, 
   return byDay
 }
 
+/** Minimal session-log event shape needed for per-day activity attribution. */
+export interface ActivityLogEvent {
+  seq?: number
+  type: string
+  time: number
+}
+
+/**
+ * Turns recorded by one session log on each local calendar day.
+ *
+ * Only `turn/start` events count: they mark real agent work (including
+ * subagent turns) at the instant it happened. Events in a fork-inherited
+ * prefix (`seq < inheritedEventCount`) belong to the parent session and are
+ * skipped so forked sessions cannot double-count history.
+ */
+export function turnDaysOfLog(events: readonly ActivityLogEvent[], inheritedEventCount = 0): Map<string, number> {
+  const inherited = Number.isFinite(inheritedEventCount) ? Math.max(0, Math.floor(inheritedEventCount)) : 0
+  const days = new Map<string, number>()
+  for (const event of events) {
+    if (event?.type !== 'turn/start') continue
+    if (inherited > 0 && typeof event.seq === 'number' && event.seq < inherited) continue
+    if (typeof event.time !== 'number' || !Number.isFinite(event.time) || event.time <= 0) continue
+    const key = dayKey(event.time)
+    days.set(key, (days.get(key) ?? 0) + 1)
+  }
+  return days
+}
+
+/** Per-day turn and distinct-session counts across a list of session logs. */
+export function turnActivityByDay(
+  sessions: Iterable<{ events: readonly ActivityLogEvent[]; inheritedEventCount?: number }>,
+): Map<string, { turns: number; sessions: number }> {
+  const byDay = new Map<string, { turns: number; sessions: number }>()
+  for (const session of sessions) {
+    for (const [date, turns] of turnDaysOfLog(session.events, session.inheritedEventCount ?? 0)) {
+      const day = byDay.get(date) ?? { turns: 0, sessions: 0 }
+      day.turns += turns
+      day.sessions += 1
+      byDay.set(date, day)
+    }
+  }
+  return byDay
+}
+
+/** One year's total in the yearly (cumulative) activity list. */
+export interface YearActivity {
+  year: number
+  total: number
+  activeDays: number
+  current: boolean
+}
+
+/**
+ * Yearly activity totals starting at `firstYear` (2026) and running through
+ * the current year (plus any later year present in the data), ascending.
+ * Years without activity are still listed so the progression is continuous.
+ */
+export function yearlyActivity(
+  byDay: ReadonlyMap<string, DayActivity>,
+  nowMs: number = Date.now(),
+  firstYear: number = ACTIVITY_FIRST_YEAR,
+): YearActivity[] {
+  const totals = new Map<number, { total: number; activeDays: number }>()
+  for (const [date, day] of byDay) {
+    const year = Number(date.slice(0, 4))
+    if (!Number.isInteger(year) || year < firstYear) continue
+    const work = workOf(day)
+    if (work <= 0) continue
+    const entry = totals.get(year) ?? { total: 0, activeDays: 0 }
+    entry.total += work
+    entry.activeDays += 1
+    totals.set(year, entry)
+  }
+  const currentYear = new Date(nowMs).getFullYear()
+  const lastYear = Math.max(firstYear, currentYear, ...totals.keys())
+  const years: YearActivity[] = []
+  for (let year = firstYear; year <= lastYear; year++) {
+    const entry = totals.get(year)
+    years.push({
+      year,
+      total: entry?.total ?? 0,
+      activeDays: entry?.activeDays ?? 0,
+      current: year === currentYear,
+    })
+  }
+  return years
+}
+
 /**
  * The instant `days` before `nowMs`, stepped in whole calendar days at local
  * noon. Fixed 24h subtraction can skip or repeat a local date across a DST
@@ -275,21 +366,48 @@ export function weekColumns<T extends { date: string }>(days: readonly T[], week
   return columns
 }
 
+/** One month label spanning the week columns it covers above the grid. */
+export interface MonthSpan {
+  label: string
+  /** Zero-based column index where the month starts. */
+  start: number
+  /** Number of week columns the label may occupy without colliding. */
+  span: number
+}
+
+/**
+ * Month labels placed over their first week column, each spanning through the
+ * column before the next month starts (or through the grid's end), so labels
+ * can never overlap or spill outside the heatmap frame.
+ */
+export function weekMonthSpans(
+  columns: readonly (readonly ({ date: string } | undefined)[])[],
+  locale?: string,
+): MonthSpan[] {
+  const starts: { label: string; start: number }[] = []
+  let previous = ''
+  columns.forEach((column, index) => {
+    const day = column.find((entry): entry is { date: string } => entry !== undefined)
+    if (day === undefined) return
+    const month = new Date(`${day.date}T12:00:00`).toLocaleString(locale, { month: 'short' })
+    if (month === previous) return
+    starts.push({ label: month, start: index })
+    previous = month
+  })
+  return starts.map((entry, index) => {
+    const next = starts[index + 1]
+    return { ...entry, span: (next?.start ?? columns.length) - entry.start }
+  })
+}
+
 /**
  * One short month label per week column: the month of the column's first day,
  * shown only when it differs from the previous column's month, so each month
  * appears once above the week it starts in (GitHub-style).
  */
 export function weekMonthLabels(columns: readonly (readonly ({ date: string } | undefined)[])[], locale?: string): string[] {
-  const labels: string[] = []
-  let previous = ''
-  for (const column of columns) {
-    const day = column.find((entry): entry is { date: string } => entry !== undefined)
-    if (day === undefined) { labels.push(''); continue }
-    const month = new Date(`${day.date}T12:00:00`).toLocaleString(locale, { month: 'short' })
-    labels.push(month === previous ? '' : month)
-    previous = month
-  }
+  const labels = Array.from({ length: columns.length }, () => '')
+  for (const span of weekMonthSpans(columns, locale)) labels[span.start] = span.label
   return labels
 }
 
