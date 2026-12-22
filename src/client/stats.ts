@@ -253,6 +253,46 @@ export function dayWindow(nowMs: number, days: number): string[] {
   return keys
 }
 
+/** Weekday row (0-6) of a local date, counted from the week's first day. */
+export function weekdayIndex(date: string, weekStartsOn: 0 | 1 = 1): number {
+  const d = new Date(`${date}T12:00:00`)
+  return (d.getDay() - weekStartsOn + 7) % 7
+}
+
+/**
+ * GitHub-style contribution columns: one column per calendar week, seven
+ * rows per column aligned to weekdays. The first column is padded up to the
+ * first day's weekday and the last is padded to seven, so every column is one
+ * week and a row always means the same weekday.
+ */
+export function weekColumns<T extends { date: string }>(days: readonly T[], weekStartsOn: 0 | 1 = 1): (T | undefined)[][] {
+  if (days.length === 0) return []
+  const flat: (T | undefined)[] = Array(weekdayIndex(days[0].date, weekStartsOn)).fill(undefined)
+  for (const day of days) flat.push(day)
+  while (flat.length % 7 !== 0) flat.push(undefined)
+  const columns: (T | undefined)[][] = []
+  for (let i = 0; i < flat.length; i += 7) columns.push(flat.slice(i, i + 7))
+  return columns
+}
+
+/**
+ * One short month label per week column: the month of the column's first day,
+ * shown only when it differs from the previous column's month, so each month
+ * appears once above the week it starts in (GitHub-style).
+ */
+export function weekMonthLabels(columns: readonly (readonly ({ date: string } | undefined)[])[], locale?: string): string[] {
+  const labels: string[] = []
+  let previous = ''
+  for (const column of columns) {
+    const day = column.find((entry): entry is { date: string } => entry !== undefined)
+    if (day === undefined) { labels.push(''); continue }
+    const month = new Date(`${day.date}T12:00:00`).toLocaleString(locale, { month: 'short' })
+    labels.push(month === previous ? '' : month)
+    previous = month
+  }
+  return labels
+}
+
 /** Local-calendar week key: the `YYYY-MM-DD` of the week's start day. */
 export function weekKey(ts: number, weekStartsOn: 0 | 1 = 1): string {
   const d = startOfDay(ts)

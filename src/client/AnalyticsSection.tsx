@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { activeConversations, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, formatMs, formatTokens, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, sessionTimeOf, totalTokens as bucketTotal, weekKey, workOf } from './stats.ts'
+import { activeConversations, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, formatMs, formatTokens, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, sessionTimeOf, totalTokens as bucketTotal, weekColumns, weekKey, weekMonthLabels, workOf } from './stats.ts'
 import type {
   ClientContextLike,
   LocaleSeat,
@@ -254,15 +254,16 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const latestCpu = cpu?.samples?.length ? cpu.samples[cpu.samples.length - 1] : null
   const recentCpu = (cpu?.samples ?? []).slice(-60)
 
-  // heatmap (last 52 weeks): one calendar-day grid, four readings of it.
-  // Intensity encodes work volume (turns, else tokens) on a fixed ladder so a
-  // cell means the same thing in any month; day stepping is calendar-based so
-  // a DST transition cannot skip or repeat a date.
+  // heatmap (last 52 weeks): GitHub-style contribution columns, one column
+  // per calendar week and seven weekday rows. Intensity encodes work volume
+  // (turns, else tokens) on a fixed ladder so a cell means the same thing in
+  // any month; day stepping is calendar-based so a DST transition cannot skip
+  // or repeat a date.
   const byDay = dayActivity(conversations)
   const cells = dayWindow(Date.now(), 52 * 7).map((date) => {
     const day = byDay.get(date) ?? { sessions: 0, turns: 0, tokens: 0 }
     const work = workOf(day)
-    return { date, sessions: day.sessions, turns: day.turns, tokens: day.tokens, work, level: activityLevel(work) }
+    return { date, sessions: day.sessions, turns: day.turns, tokens: day.tokens, work }
   })
   const cellTime = (cell: { date: string }): number => new Date(`${cell.date}T12:00:00`).getTime()
 
@@ -281,31 +282,25 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
     cumulativeByDay[cell.date] = cumulativeRunning
   }
 
-  const activityCells = cells.map((cell) => {
+  const readingOf = (cell: { date: string; work: number }): number => {
     const ts = cellTime(cell)
-    const work = activityFilter === 'daily' ? cell.work
+    return activityFilter === 'daily' ? cell.work
       : activityFilter === 'weekly' ? weekTotals[weekKey(ts)] ?? 0
         : activityFilter === 'monthly' ? monthTotals[monthKey(ts)] ?? 0
           : cumulativeByDay[cell.date] ?? 0
-    return { ...cell, count: work, level: activityLevel(work) }
-  })
-
-  // Month labels: the month of the first-row day under each column.
-  const months = Object.entries(monthTotals)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, work]) => ({ label: new Date(`${key}-01T12:00:00`).toLocaleString('en', { month: 'short' }), work }))
-  const monthLabels = Array(53).fill('')
-  let previousMonth = ''
-  for (let column = 0; column < 53; column++) {
-    const cell = cells[column]
-    if (!cell) continue
-    const label = new Date(`${cell.date}T12:00:00`).toLocaleString('en', { month: 'short' })
-    if (label !== previousMonth) { monthLabels[column] = label; previousMonth = label }
   }
-
-  const activeCells = activityCells
-  const activeColumns = 53
-  const activeAspect = '1 / 1'
+  // Columns are weeks and rows are weekdays, so a row always means the same
+  // weekday; the first and last columns are padded to complete weeks.
+  const columns = weekColumns(cells, 1).map((column) => column.map((cell) => {
+    if (cell === undefined) return undefined
+    const count = readingOf(cell)
+    return { ...cell, count, level: activityLevel(count) }
+  }))
+  const monthLabels = weekMonthLabels(columns)
+  // GitHub shows every other weekday; row 0 is the week's first day.
+  const weekdayLabels = [0, 1, 2, 3, 4, 5, 6].map((row) => row % 2 === 0
+    ? new Date(2024, 0, 1 + row).toLocaleDateString(undefined, { weekday: 'short' })
+    : '')
 
   const skills: string[] = info?.skills ?? []
   const name = info?.name ? info.name : t('user.fallback')
@@ -387,30 +382,38 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
                 </button>
               ))}
             </div>
-            <div className='da-heatmap' style={{ gridTemplateColumns: `repeat(${activeColumns}, 1fr)` }}>
-              {activeCells.map((cell: any, idx: number) => (
-                <div
-                  key={idx}
-                  className={`da-heatmap-cell ${cell.level > 0 ? `l${cell.level}` : ''}`}
-                  style={{ aspectRatio: activeAspect }}
-                  title={`${cell.date} · ${t('heatmap.tip.sessions', { count: cell.sessions })} · ${t('heatmap.tip.turns', { count: cell.turns })} · ${t('heatmap.tip.tokens', { count: formatTokens(cell.tokens) })}`}
-                />
-              ))}
-            </div>
-            {activityFilter !== 'monthly' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(53, 1fr)', gap: 3, marginTop: 4, fontSize: 10, opacity: 0.65 }}>
+            <div className='da-heatmap-frame'>
+              <div className='da-heatmap-months' style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
                 {monthLabels.map((label: string, idx: number) => (
-                  <div key={idx} style={{ textAlign: 'center', whiteSpace: 'nowrap', overflow: 'visible' }}>{label}</div>
+                  <div key={idx} style={{ whiteSpace: 'nowrap', overflow: 'visible' }}>{label}</div>
                 ))}
               </div>
-            )}
-            {activityFilter === 'monthly' && (
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${months.length}, 1fr)`, gap: 3, marginTop: 4, fontSize: 10, opacity: 0.65 }}>
-                {months.map((m: any, idx: number) => (
-                  <div key={idx} style={{ textAlign: 'center' }}>{m.label}</div>
-                ))}
+              <div className='da-heatmap-body'>
+                <div className='da-heatmap-weekdays' aria-hidden='true'>
+                  {weekdayLabels.map((label: string, idx: number) => <div key={idx}>{label}</div>)}
+                </div>
+                <div
+                  className='da-heatmap'
+                  role='img'
+                  aria-label={t('heatmap.title')}
+                  style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
+                >
+                  {columns.map((column, columnIndex) => column.map((cell, rowIndex) => (
+                    <div
+                      key={`${columnIndex}-${rowIndex}`}
+                      className={`da-heatmap-cell ${cell === undefined ? 'empty' : cell.level > 0 ? `l${cell.level}` : ''}`}
+                      title={cell === undefined ? undefined : `${cell.date} · ${t('heatmap.tip.sessions', { count: cell.sessions })} · ${t('heatmap.tip.turns', { count: cell.turns })} · ${t('heatmap.tip.tokens', { count: formatTokens(cell.tokens) })}${activityFilter === 'daily' ? '' : ` · ${t('heatmap.tip.reading', { label: t(`filter.${activityFilter}`), count: cell.count })}`}`}
+                    />
+                  )))}
+                </div>
               </div>
-            )}
+              <div className='da-heatmap-legend'>
+                <span>{t('heatmap.less')}</span>
+                <span className='da-heatmap-cell' />
+                {[1, 2, 3, 4].map((level) => <span key={level} className={`da-heatmap-cell l${level}`} />)}
+                <span>{t('heatmap.more')}</span>
+              </div>
+            </div>
           </>
         )}
       </div>

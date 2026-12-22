@@ -61,6 +61,9 @@ export const en = {
   'heatmap.tip.sessions': '{count} sessions',
   'heatmap.tip.turns': '{count} turns',
   'heatmap.tip.tokens': '{count} tokens',
+  'heatmap.tip.reading': '{label}: {count}',
+  'heatmap.less': 'Less',
+  'heatmap.more': 'More',
   // Merged from Deep Statistics.
   'card.cost': 'Estimated cost',
   'card.cost.sub': 'at standard DeepSeek rates',
@@ -143,6 +146,9 @@ export const zh: Record<DeepAnalyticsKey, string> = {
   'heatmap.tip.sessions': '{count} 个会话',
   'heatmap.tip.turns': '{count} 轮',
   'heatmap.tip.tokens': '{count} Token',
+  'heatmap.tip.reading': '{label}：{count}',
+  'heatmap.less': '较少',
+  'heatmap.more': '较多',
   // 合并自 Deep Statistics。
   'card.cost': '预估成本',
   'card.cost.sub': '按 DeepSeek 标准价格',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { activeConversations, activityDays, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, daysBefore, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, monthStartMs, sessionTimeOf, totalTokens, weekKey, workOf } from '../src/client/stats.ts'
+import { activeConversations, activityDays, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, daysBefore, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, monthStartMs, sessionTimeOf, totalTokens, weekColumns, weekKey, weekMonthLabels, weekdayIndex, workOf } from '../src/client/stats.ts'
 
 const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime()
 const key = (y, m, d) => dayKey(local(y, m, d))
@@ -256,5 +256,62 @@ describe('host route', () => {
     const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
     assert.match(source, /auth:\s*'required'/)
     assert.match(source, /\/dsh-deep-analytics\/cpu/)
+  })
+})
+
+// GitHub-style contribution layout: columns are weeks, rows are weekdays.
+describe('weekColumns', () => {
+  const day = (date, value = 0) => ({ date, value })
+
+  test('pads the first column up to the first weekday (Monday start)', () => {
+    // 2026-01-07 is a Wednesday: rows 0-1 empty, the day at row 2.
+    assert.equal(weekdayIndex('2026-01-07', 1), 2)
+    const columns = weekColumns([day('2026-01-07')], 1)
+    assert.equal(columns.length, 1)
+    assert.equal(columns[0].length, 7)
+    assert.equal(columns[0][0], undefined)
+    assert.equal(columns[0][1], undefined)
+    assert.equal(columns[0][2]?.date, '2026-01-07')
+    assert.equal(columns[0][3], undefined)
+  })
+
+  test('a Monday starts at row zero and each following week is a column', () => {
+    // 2026-01-05 is a Monday; 10 consecutive days span two columns.
+    assert.equal(weekdayIndex('2026-01-05', 1), 0)
+    const days = Array.from({ length: 10 }, (_, i) => day(dayKey(daysBefore(local(2026, 1, 14), 9 - i)), i))
+    const columns = weekColumns(days, 1)
+    assert.equal(columns.length, 2)
+    assert.equal(columns[0].length, 7)
+    assert.equal(columns[0][0]?.value, 0)
+    assert.equal(columns[0][6]?.value, 6)
+    assert.equal(columns[1][0]?.value, 7)
+    assert.equal(columns[1][2]?.value, 9)
+    assert.equal(columns[1][3], undefined)
+  })
+
+  test('Sunday start shifts rows by one', () => {
+    assert.equal(weekdayIndex('2026-01-05', 0), 1)
+  })
+
+  test('empty input yields no columns', () => {
+    assert.deepEqual(weekColumns([], 1), [])
+  })
+})
+
+describe('weekMonthLabels', () => {
+  test('labels a column when its month changes', () => {
+    const cell = (date) => ({ date })
+    const columns = [
+      [cell('2026-01-26')],
+      [cell('2026-02-02')],
+      [cell('2026-02-09')],
+      [cell('2026-03-02')],
+    ]
+    assert.deepEqual(weekMonthLabels(columns, 'en-US'), ['Jan', 'Feb', '', 'Mar'])
+  })
+
+  test('the first column is labelled and empty columns are blank', () => {
+    const columns = [[{ date: '2026-05-04' }], [undefined], [{ date: '2026-05-11' }]]
+    assert.deepEqual(weekMonthLabels(columns, 'en-US'), ['May', '', ''])
   })
 })
