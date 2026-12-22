@@ -20,6 +20,15 @@ interface InfoResponse {
   skillCount: number
 }
 
+interface CpuSample {
+  /** Unix millisecond timestamp for the sample. */
+  time: number
+  /** Process CPU utilization as a percentage of one core. */
+  percent: number
+  /** One-minute load average. */
+  load: number
+}
+
 /** The host services this route reads, shaped to the verified contracts. */
 interface HostScope {
   webServer: {
@@ -52,6 +61,9 @@ export function apply(ctx: any): void {
       res.end(body)
     }
 
+    // CPU ring buffer served to the panel (merged from Deep Statistics).
+    const samples: CpuSample[] = []
+
     const skillNames = async (): Promise<string[]> => {
       try {
         const firstSession = scope.sessions?.list?.()[0]
@@ -76,6 +88,10 @@ export function apply(ctx: any): void {
 
     const handler = async (req: any, res: any): Promise<void> => {
       const path = String(req.url ?? '').split('?')[0] ?? ''
+      if (path === '/dsh-deep-analytics/cpu' && String(req.method ?? 'GET') === 'GET') {
+        sendJson(res, 200, { samples, cores: os.cpus().length })
+        return
+      }
       if (path === '/dsh-deep-analytics/info' && String(req.method ?? 'GET') === 'GET') {
         let model = 'Default model'
         try {
@@ -98,6 +114,28 @@ export function apply(ctx: any): void {
     }
 
     scope.effect(() => {
+      // The sampler lives inside the effect that owns its cleanup: starting
+      // it before registration would leak the timer (and hold the event
+      // loop open) if registering the route ever threw.
+      let previousCpu = process.cpuUsage()
+      let previousTime = Date.now()
+      const timer = setInterval(() => {
+        const now = Date.now()
+        const usage = process.cpuUsage(previousCpu)
+        const elapsedMs = now - previousTime
+        const percent = elapsedMs > 0
+          ? ((usage.user + usage.system) / 1000) / elapsedMs * 100
+          : 0
+        previousCpu = process.cpuUsage()
+        previousTime = now
+        samples.push({
+          time: now,
+          percent: Math.min(100, Math.max(0, Number(percent.toFixed(1)))),
+          load: Number(os.loadavg()[0].toFixed(2)),
+        })
+        if (samples.length > 240) samples.splice(0, samples.length - 240)
+      }, 1000)
+      timer.unref?.()
       const disposer = scope.webServer.register({
         kind: 'prefix',
         path: '/dsh-deep-analytics',
@@ -105,7 +143,10 @@ export function apply(ctx: any): void {
         auth: 'required',
         handler: (req: any, res: any) => { void handler(req, res) },
       })
-      return () => disposer()
-    }, 'analytics: routes')
+      return () => {
+        clearInterval(timer)
+        disposer()
+      }
+    }, 'analytics: routes and CPU sampling')
   })
 }

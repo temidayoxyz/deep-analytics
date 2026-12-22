@@ -3,20 +3,33 @@
 Deep Analytics is a DeepSeek Harness plugin that adds a usage and activity
 dashboard to the sidebar (just below **Plugins**). It aggregates your actual
 conversation data — turns, steps, tokens, cache behavior, decode speed,
-task durations, day streaks, and model usage — into one page, with a
-GitHub-style activity heatmap over the last year.
+task durations, day streaks, model usage, estimated costs, budgets, and CPU
+activity — into one page, with a GitHub-style activity heatmap over the
+last year.
+
+> **Merge note (2026-12-22):** this plugin now includes the former
+> **Deep Statistics** plugin (`dsh-deep-stats`), which was merged here and
+> archived. Its cost estimates, monthly budget card, per-conversation cost
+> table, and CPU activity panel live inside this dashboard; the old
+> Settings → Deep Statistics page no longer exists.
 
 ## What it shows
 
 - **Cards:** total turns, total steps, average decode tok/s, lifetime
   tokens, average cache-hit rate, largest conversation, longest task time,
-  longest and current day streaks, and configured skills.
+  longest and current day streaks, estimated lifetime cost, and monthly
+  budget used, plus configured skills.
 - **Task activity heatmap** (last 52 weeks) with Daily / Weekly / Monthly /
   Cumulative views over the same daily grid.
 - **Models used** — token share by model, from each session's recorded
   model selection.
 - **Skills configured** — the skill names visible to your sessions.
 - **Token timeline** — tokens per conversation over time.
+- **Conversations table** — the 25 largest conversations by tokens with
+  per-conversation estimated cost.
+- **CPU activity** — host process CPU utilization (percent of one core) and
+  one-minute load average, sampled every second on the host and refreshed
+  in the page every five seconds.
 - **Insights** — the headline numbers in sentences.
 
 ## Install
@@ -29,10 +42,12 @@ repository (or a local clone of it), then (re)start the web UI and open
 
 Everything is computed locally from the Harness session projections — turns,
 steps, decode tokens/time, and durations come from each session's recorded
-`sessionStats`; token buckets come from the `tokenUsage` projection. There
-are no external calls and no telemetry: the panel makes exactly one
-same-origin request (to its own authenticated host route) for your name,
-the default model, and the configured skill names.
+`sessionStats`; token buckets come from the `tokenUsage` projection. Costs
+are estimates at DeepSeek's standard per-1M-token rates ($0.14 input / $0.014
+cache read / $0.14 cache write / $0.28 output) and should be confirmed
+against your account billing. There are no external calls and no telemetry:
+the panel only talks to its own authenticated host routes (greeting/skills
+info and CPU samples).
 
 Definitions worth knowing:
 
@@ -47,6 +62,9 @@ Definitions worth knowing:
 - **Longest task** — the largest recorded `llmMs + toolMs` per session;
   sessions without recorded durations contribute nothing rather than a
   wall-clock span.
+- **Budget used** is current-month estimated cost over the $10 reference
+  target — never lifetime cost, which would pin the bar at 100% forever
+  after the first month.
 
 ## Configuration
 
@@ -56,9 +74,10 @@ skill list come from the host's own registries.
 ## Privacy
 
 All data stays on your machine: projections are read through the standard
-client sessions service, and the one host route is behind the same
-authentication as the rest of the UI. The plugin makes no network requests
-of its own (icons are inline SVG; there are no CDN dependencies).
+client sessions service, and the host routes (`/dsh-deep-analytics/info` and
+`/dsh-deep-analytics/cpu`) are behind the same authentication as the rest of
+the UI. The plugin makes no network requests of its own (icons are inline
+SVG; there are no CDN dependencies).
 
 ## Development
 
@@ -77,7 +96,7 @@ src/
   client/
     index.ts               registrations: sidebar panel, main slot, dictionaries
     AnalyticsSection.tsx   dashboard UI + projection mapping
-    stats.ts               pure day/streak/formatting helpers (tested)
+    stats.ts               pure day/streak/cost/budget/formatting helpers (tested)
     locales.ts             en/zh copy
     styles.ts              panel stylesheet (theme-token driven)
 ```
@@ -91,6 +110,13 @@ src/
   without one group under the default model.
 - Skill names are the configured catalog for a live session (falling back
   to the global registry), not a per-session usage ranking.
+- Costs are estimates from provider-reported tokens × published rates, not
+  invoice data.
+- Monthly attribution uses each session's last-activity time, so a session
+  spanning a month boundary attributes its whole recorded cost to the
+  month it last changed.
+- CPU percent is clamped to 100 (one core); multi-threaded bursts read as
+  saturated rather than showing >100%.
 
 ## License
 

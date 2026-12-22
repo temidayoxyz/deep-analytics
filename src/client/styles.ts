@@ -38,4 +38,14 @@ export const SECTION_STYLES = `
 .da-insights { display: flex; flex-direction: column; gap: 8px; }
 .da-insight { padding: 10px 12px; border-left: 3px solid #6ea8fe; background: var(--dsw-alias-bg-layer-1, rgba(255,255,255,.03)); border-radius: 6px; font-size: 13px; }
 .da-monospace { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* Merged from Deep Statistics. */
+.da-table-wrap { overflow-x: auto; }
+.da-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.da-table th, .da-table td { padding: 8px 6px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.1)); text-align: left; }
+.da-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .65; }
+.da-table td:nth-child(2), .da-table td:nth-child(3) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.da-cpu-bars { display: flex; align-items: end; gap: 3px; height: 80px; overflow-x: auto; padding: 4px 0; }
+.da-cpu-bar { width: 6px; border-radius: 3px 3px 0 0; background: var(--dsw-alias-state-success-primary); }
+.da-cpu-meta { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; opacity: .75; }
+.da-note { margin-top: 8px; font-size: 12px; opacity: .6; }
 `

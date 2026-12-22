@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { activeConversations, currentStreak, dayKey, formatMs, formatTokens, longestStreak } from './stats.ts'
+import { activeConversations, bucketsOf, costOf, currentStreak, dayKey, formatMs, formatTokens, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, sessionTimeOf, totalTokens as bucketTotal } from './stats.ts'
 import type {
   ClientContextLike,
   LocaleSeat,
@@ -40,6 +40,8 @@ const GLYPHS = {
   clock: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3',
   calendar: 'M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M9 16l2 2 4-4',
   fire: 'M12 22c4 0 7-2.7 7-6.5 0-2.5-1.5-4.5-3-6-.3 1.2-1 2-2 2.5C13.6 8 13 4.5 10 2c.3 3-1 4.8-2.5 6.5C6.4 9.8 5 11.8 5 15.5 5 19.3 8 22 12 22z',
+  dollar: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+  gauge: 'M12 14l4-4M20.5 17a9 9 0 1 0-17 0',
 } as const
 
 interface InfoResponse {
@@ -63,10 +65,22 @@ interface ConversationStat {
   created: number
   buckets: TokenBuckets
   tokens: number
+  cost: number
   turns: number
   steps: number
   model: string
   durationMs: number
+}
+
+interface CpuSample {
+  time: number
+  percent: number
+  load: number
+}
+
+interface CpuResponse {
+  samples: CpuSample[]
+  cores: number
 }
 
 interface AnalyticsSectionProps {
@@ -74,37 +88,10 @@ interface AnalyticsSectionProps {
   sessions: ClientContextLike['sessions']
 }
 
-function emptyBuckets(): TokenBuckets {
-  return { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-}
-
-function bucketsOf(projection: any): TokenBuckets {
-  const value = projection?.values?.tokenUsage
-  if (!value) return emptyBuckets()
-  return {
-    uncachedInputTokens: Number(value.uncachedInputTokens ?? 0),
-    outputTokens: Number(value.outputTokens ?? 0),
-    cacheReadTokens: Number(value.cacheReadTokens ?? 0),
-    cacheWriteTokens: Number(value.cacheWriteTokens ?? 0),
-  }
-}
-
-function sumTokens(b: TokenBuckets): number {
-  return b.uncachedInputTokens + b.outputTokens + b.cacheReadTokens + b.cacheWriteTokens
-}
-
-function sessionTime(summary: any): number {
-  const raw = summary?.updatedAt ?? summary?.lastUpdatedAt ?? summary?.time
-  const parsed = typeof raw === 'number' ? raw : (raw ? Date.parse(raw) : NaN)
-  // Unknown times stay 0 (callers filter them out) instead of inventing
-  // activity "today" for sessions whose timestamps the host did not report.
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 function sessionCreated(summary: any): number {
   const raw = summary?.createdAt ?? summary?.created ?? summary?.updatedAt ?? summary?.time
   const parsed = typeof raw === 'number' ? raw : (raw ? Date.parse(raw) : NaN)
-  return Number.isFinite(parsed) ? parsed : sessionTime(summary)
+  return Number.isFinite(parsed) ? parsed : sessionTimeOf(summary)
 }
 
 function sessionTitle(summary: any, id: string): string {
@@ -141,6 +128,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const [listState, setListState] = useState<SessionListState>(() => sessions.list.getSnapshot() as any)
   const [info, setInfo] = useState<InfoResponse | null>(null)
   const [activityFilter, setActivityFilter] = useState<'daily' | 'weekly' | 'monthly' | 'cumulative'>('daily')
+  const [cpu, setCpu] = useState<CpuResponse | null>(null)
 
   useEffect(() => {
     const refresh = () => setListState(sessions.list.getSnapshot() as any)
@@ -174,13 +162,31 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
     return () => { active = false }
   }, [])
 
+  // CPU activity: the host samples the process every second; the page pulls
+  // the ring buffer every five seconds (merged from Deep Statistics).
+  useEffect(() => {
+    let active = true
+    const load = () => {
+      fetch('/dsh-deep-analytics/cpu', { credentials: 'same-origin' })
+        .then((response) => response.json())
+        .then((data) => { if (active) setCpu(data as CpuResponse) })
+        .catch(() => undefined)
+    }
+    load()
+    const timer = setInterval(load, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [])
+
   const conversations: ConversationStat[] = useMemo(() => (listState.ids as readonly string[]).map((id) => {
     const summary = listState.byId?.[id]
     const projection = listState.projectionsBySession?.[id]
     const buckets = bucketsOf(projection)
-    const tokens = sumTokens(buckets)
+    const tokens = bucketTotal(buckets)
     const created = sessionCreated(summary)
-    const time = sessionTime(summary)
+    const time = sessionTimeOf(summary)
     const sessionStats = projection?.values?.sessionStats ?? summary?.projectionValues?.sessionStats ?? summary?.sessionStats ?? {}
     const duration = (Number(sessionStats?.llmMs ?? 0) + Number(sessionStats?.toolMs ?? 0)) || (created > 0 ? Math.max(0, time - created) : 0)
     const turnsRaw = sessionStats?.turns ?? 0
@@ -192,6 +198,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
       created,
       buckets,
       tokens,
+      cost: costOf(buckets),
       turns: Number(turnsRaw) || 0,
       steps: Number(stepsRaw) || 0,
       model: sessionModel(summary, projection, info?.model ?? t('models.unknown')),
@@ -202,6 +209,11 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const totalTurns = conversations.reduce((sum, c) => sum + c.turns, 0)
   const totalSteps = conversations.reduce((sum, c) => sum + c.steps, 0)
   const totalTokens = conversations.reduce((sum, c) => sum + c.tokens, 0)
+  const totalCost = conversations.reduce((sum, c) => sum + c.cost, 0)
+  // Monthly budget, monthly cost: lifetime spend must never be divided by a
+  // monthly target (it passes 100% forever after the first month).
+  const monthlyTotalCost = monthlyCost(conversations)
+  const budgetPercent = Math.min(100, (monthlyTotalCost / MONTHLY_BUDGET_USD) * 100)
   const peakTokens = conversations.reduce((max, c) => Math.max(max, c.tokens), 0)
   // Unknown durations stay unknown (0): falling back to the first→last
   // activity span would label months of wall-clock as one "task".
@@ -234,6 +246,13 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   // tasks timeline (last 40 by token)
   const timeline = [...conversations].sort((a, b) => a.time - b.time).slice(-40)
   const maxTimeline = Math.max(1, ...timeline.map((c) => c.tokens))
+
+  // conversation cost table (merged from Deep Statistics)
+  const topConversations = [...conversations].sort((a, b) => b.tokens - a.tokens).slice(0, 25)
+
+  // CPU activity ring buffer (merged from Deep Statistics)
+  const latestCpu = cpu?.samples?.length ? cpu.samples[cpu.samples.length - 1] : null
+  const recentCpu = (cpu?.samples ?? []).slice(-60)
 
   // heatmap (last 52 weeks)
   const countsByDay: Record<string, number> = {}
@@ -341,6 +360,8 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
         <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.clock} /> {t('card.longestTask')}</div><div className='value'>{formatMs(longestTask)}</div><div className='sub'>{t('card.longestTask.sub')}</div></div>
         <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.calendar} /> {t('card.longestStreak')}</div><div className='value'>{ls}</div><div className='sub'>{t('card.days')}</div></div>
         <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.fire} /> {t('card.currentStreak')}</div><div className='value'>{cs}</div><div className='sub'>{t('card.days')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.dollar} /> {t('card.cost')}</div><div className='value'>{money(totalCost)}</div><div className='sub'>{t('card.cost.sub')}</div></div>
+        <div className='da-card'><div className='label'><CardGlyph d={GLYPHS.gauge} /> {t('card.budget')}</div><div className='value'>{budgetPercent.toFixed(1)}%</div><div className='sub'>{t('card.budget.sub', { spent: money(monthlyTotalCost), target: money(MONTHLY_BUDGET_USD) })}</div></div>
       </div>
 
       <div className='da-panel'>
@@ -470,6 +491,67 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
           </div>
         )}
       </div>
+
+      <div className='da-panel'>
+        <h3>{t('conversations.title')}</h3>
+        <div className='sub'>{t('conversations.sub')}</div>
+        {topConversations.length === 0 ? (
+          <div className='da-empty'>{t('conversations.empty')}</div>
+        ) : (
+          <div className='da-table-wrap'>
+            <table className='da-table'>
+              <thead>
+                <tr>
+                  <th>{t('col.title')}</th>
+                  <th>{t('col.tokens')}</th>
+                  <th>{t('col.cost')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topConversations.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.title}</td>
+                    <td>{item.tokens.toLocaleString()}</td>
+                    <td>{money(item.cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className='da-panel'>
+        <h3>{t('cpu.title')}</h3>
+        <div className='sub'>{t('cpu.sub')}</div>
+        {recentCpu.length === 0 ? (
+          <div className='da-empty'>{t('cpu.unavailable')}</div>
+        ) : (
+          <>
+            <div className='da-cpu-bars'>
+              {recentCpu.map((sample) => {
+                const height = Math.max(2, sample.percent * 0.8)
+                return (
+                  <div
+                    className='da-cpu-bar'
+                    key={sample.time}
+                    style={{ height: `${height}px`, background: sample.percent > 80 ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)' }}
+                    title={`${sample.percent}%`}
+                  />
+                )
+              })}
+            </div>
+            <div className='da-cpu-meta'>
+              <span>{t('cpu.latest')}: {latestCpu?.percent ?? 0}%</span>
+              <span>{t('cpu.cores')}: {cpu?.cores ?? (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : '?')}</span>
+              <span>{t('cpu.load')}: {latestCpu?.load ?? 0}</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      <p className='da-note'>{t('note.rates')}</p>
+      <p className='da-note'>{t('note.budget', { amount: money(MONTHLY_BUDGET_USD) })}</p>
 
       <div className='da-panel'>
         <h3>{t('insights.title')}</h3>

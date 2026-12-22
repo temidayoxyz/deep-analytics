@@ -58,6 +58,25 @@ export const en = {
   'skills.empty': 'No skill data yet.',
   'timeline.empty': 'No token usage data yet.',
   'activity.empty': 'No activity yet.',
+  // Merged from Deep Statistics.
+  'card.cost': 'Estimated cost',
+  'card.cost.sub': 'at standard DeepSeek rates',
+  'card.budget': 'Budget used',
+  'card.budget.sub': '{spent} / {target} this month',
+  'conversations.title': 'Conversations',
+  'conversations.sub': 'Largest conversations by tokens with estimated cost',
+  'conversations.empty': 'No conversations yet.',
+  'col.title': 'Conversation',
+  'col.tokens': 'Tokens',
+  'col.cost': 'Cost',
+  'cpu.title': 'CPU activity',
+  'cpu.sub': 'Host process utilization, sampled every second',
+  'cpu.latest': 'Latest utilization',
+  'cpu.cores': 'Cores',
+  'cpu.load': 'Load average',
+  'cpu.unavailable': 'CPU samples are not available yet.',
+  'note.rates': 'Costs are estimated with standard DeepSeek token rates and should be confirmed against your account billing.',
+  'note.budget': 'Monthly budget target: {amount}.',
 } as const
 
 export const zh: Record<DeepAnalyticsKey, string> = {
@@ -118,6 +137,25 @@ export const zh: Record<DeepAnalyticsKey, string> = {
   'skills.empty': '暂无技能数据。',
   'timeline.empty': '暂无 Token 用量数据。',
   'activity.empty': '暂无活跃。',
+  // 合并自 Deep Statistics。
+  'card.cost': '预估成本',
+  'card.cost.sub': '按 DeepSeek 标准价格',
+  'card.budget': '预算使用',
+  'card.budget.sub': '{spent} / {target}（本月）',
+  'conversations.title': '会话',
+  'conversations.sub': '按 Token 排序的最大会话及预估成本',
+  'conversations.empty': '暂无会话。',
+  'col.title': '会话',
+  'col.tokens': 'Token',
+  'col.cost': '成本',
+  'cpu.title': 'CPU 活动',
+  'cpu.sub': '宿主进程利用率，每秒采样',
+  'cpu.latest': '最新利用率',
+  'cpu.cores': '核心数',
+  'cpu.load': '负载均值',
+  'cpu.unavailable': 'CPU 采样暂不可用。',
+  'note.rates': '成本按 DeepSeek 标准 Token 价格预估，请以账户账单为准核对。',
+  'note.budget': '月度预算目标：{amount}。',
 }
 
 export type DeepAnalyticsKey = keyof typeof en

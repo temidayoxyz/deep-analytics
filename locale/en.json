@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Deep Analytics",
-    "description": "Usage, activity, and performance analytics for DeepSeek Harness.",
+    "description": "Usage, activity, cost, budget, and CPU analytics for DeepSeek Harness.",
     "detail": "docs/DETAIL.md"
   },
   "nav": "Analytics",
