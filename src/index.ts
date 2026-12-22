@@ -7,7 +7,9 @@
  * - `GET /dsh-deep-analytics/cpu` returns the process CPU ring buffer.
  * - `GET /dsh-deep-analytics/activity` aggregates real per-day activity from
  *   session logs (`turn/start` events, excluding fork-inherited prefixes) so
- *   the heatmap and streaks reflect the days work actually happened.
+ *   the heatmap and streaks reflect the days work actually happened. The
+ *   session-log API is preferred; the on-disk session store is scanned when
+ *   the profile does not provide it (see activity.ts).
  *
  * Skill names come from the verified catalog contracts: prefer the
  * session-scoped catalog (`sessionSkillCatalog.list({ sessionId })`) for a
@@ -17,7 +19,9 @@
  * projections regardless.
  */
 import os from 'node:os'
-import { ACTIVITY_FIRST_YEAR, turnDaysOfLog } from './client/stats.ts'
+import { ACTIVITY_FIRST_YEAR } from './client/stats.ts'
+import { collectActivity } from './activity.ts'
+import type { ActivityDay, SessionQueryLike } from './activity.ts'
 
 interface InfoResponse {
   name: string
@@ -35,28 +39,14 @@ interface CpuSample {
   load: number
 }
 
-interface ActivityDay {
-  /** `turn/start` events recorded on this local calendar day. */
-  turns: number
-  /** Distinct sessions with at least one turn on this day. */
-  sessions: number
-}
-
 interface ActivityResponse {
   days: Record<string, ActivityDay>
   firstYear: number
   generatedAt: number
   /** Sessions whose logs could not be read; the rest are still included. */
   failedSessions: number
-}
-
-/** Optional session-query surface used to read real event timestamps. */
-interface SessionQueryLike {
-  listSessions(signal?: AbortSignal): Promise<readonly { header: { id: string } }[]>
-  observeSession(
-    sessionId: string,
-    options?: { signal?: AbortSignal; projectionMode?: 'all' | 'none' },
-  ): Promise<any>
+  /** Which data source answered: the session-log API or the on-disk store. */
+  source: 'session-query' | 'session-store'
 }
 
 /** The host services this route reads, shaped to the verified contracts. */
@@ -105,58 +95,24 @@ export function apply(ctx: any): void {
     let activityCache: { at: number; value: ActivityResponse } | undefined
     let activityInFlight: Promise<ActivityResponse> | undefined
 
-    const collectActivity = async (): Promise<ActivityResponse> => {
+    const collect = async (): Promise<ActivityResponse> => {
       // `sessionQuery` is optional: read it through `get` (the inject-safe
-      // service lookup) so the plugin still mounts on profiles without it and
-      // the panel can fall back to session-summary activity.
+      // service lookup) so the plugin still mounts on profiles without it;
+      // collectActivity then scans the on-disk session store instead.
       const query: SessionQueryLike | undefined = typeof scope.get === 'function'
         ? scope.get('sessionQuery')
         : (scope as { sessionQuery?: SessionQueryLike }).sessionQuery
-      if (query === undefined) throw new Error('sessionQuery service is unavailable')
-
-      const records = await query.listSessions()
-      const days = new Map<string, ActivityDay>()
-      let failedSessions = 0
-      let cursor = 0
-      const worker = async (): Promise<void> => {
-        for (;;) {
-          const record = records[cursor]
-          cursor += 1
-          if (record === undefined) return
-          try {
-            const observation = await query.observeSession(record.header.id, { projectionMode: 'none' })
-            try {
-              const events = Array.isArray(observation?.events) ? observation.events : []
-              const inherited = Number(observation?.inheritedEventCount) || 0
-              for (const [date, turns] of turnDaysOfLog(events, inherited)) {
-                const day = days.get(date) ?? { turns: 0, sessions: 0 }
-                day.turns += turns
-                day.sessions += 1
-                days.set(date, day)
-              }
-            } finally {
-              const disposeSymbol = (Symbol as any).dispose
-              const dispose = disposeSymbol === undefined ? undefined : observation?.[disposeSymbol]
-              if (typeof dispose === 'function') dispose.call(observation)
-            }
-          } catch {
-            // One unreadable/corrupt log must not blank the whole heatmap.
-            failedSessions += 1
-          }
-        }
-      }
-      const workerCount = Math.min(4, records.length)
-      await Promise.all(Array.from({ length: workerCount }, () => worker()))
-
+      const collected = await collectActivity({ query })
       const dayMap: Record<string, ActivityDay> = {}
-      for (const [date, day] of [...days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      for (const [date, day] of [...collected.days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
         dayMap[date] = day
       }
       return {
         days: dayMap,
         firstYear: ACTIVITY_FIRST_YEAR,
         generatedAt: Date.now(),
-        failedSessions,
+        failedSessions: collected.failedSessions,
+        source: collected.source,
       }
     }
 
@@ -166,7 +122,7 @@ export function apply(ctx: any): void {
         return activityCache.value
       }
       if (activityInFlight === undefined) {
-        activityInFlight = collectActivity()
+        activityInFlight = collect()
           .then((value) => {
             activityCache = { at: Date.now(), value }
             return value

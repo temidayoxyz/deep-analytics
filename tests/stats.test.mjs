@@ -421,8 +421,9 @@ describe('host route', () => {
     assert.equal(response.status, 200)
     assert.equal(response.body.firstYear, 2026)
     assert.equal(response.body.failedSessions, 0)
-    assert.deepEqual(response.body.days[key(2026, 12, 14)], { turns: 3, sessions: 2 })
-    assert.deepEqual(response.body.days[key(2026, 12, 15)], { turns: 1, sessions: 1 })
+    assert.equal(response.body.source, 'session-query')
+    assert.deepEqual(response.body.days[key(2026, 12, 14)], { turns: 3, sessions: 2, tokens: 0 })
+    assert.deepEqual(response.body.days[key(2026, 12, 15)], { turns: 1, sessions: 1, tokens: 0 })
   })
 })
 
