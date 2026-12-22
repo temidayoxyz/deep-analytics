@@ -45,8 +45,11 @@ Everything is computed locally from the Harness session projections — turns,
 steps, decode tokens/time, and durations come from each session's recorded
 `sessionStats`; token buckets come from the `tokenUsage` projection. Daily
 activity comes from the host's `/dsh-deep-analytics/activity` route, which
-reads the local session logs through `sessionQuery` and counts `turn/start`
-events per local calendar day, excluding fork-inherited prefixes. Costs are
+reads the local session logs and counts `turn/start` records per local
+calendar day (summing `assistant/message` token usage on the same day),
+excluding fork-inherited history. It uses the harness `sessionQuery` service
+when the profile provides it and otherwise scans the on-disk session store
+directly, so the heatmap reflects real work either way. Costs are
 estimates at DeepSeek's standard per-1M-token rates ($0.14 input / $0.014
 cache read / $0.14 cache write / $0.28 output) and should be confirmed
 against your account billing. There are no external calls and no telemetry:
@@ -57,9 +60,11 @@ Definitions worth knowing:
 
 - **Activity day** — a local calendar day with at least one recorded
   `turn/start` event, including subagent sessions. Days that only contain
-  settings or other non-turn events stay empty. Fork-inherited event prefixes
-  are skipped so seeded/forked sessions do not double-count the parent's
-  turns. Streaks, the heatmap, and yearly totals all use this one definition;
+  settings or other non-turn events stay empty. Fork-inherited history is
+  skipped so seeded/forked sessions do not double-count the parent's turns:
+  the query path excludes the reported inherited prefix, and the store path
+  excludes records older than the session's own creation time. Streaks, the
+  heatmap, and yearly totals all use this one definition;
   if the activity route is unavailable the panel falls back to the
   session-summary definition (last-updated day with turns or tokens).
 - **Average tok/s** — total decode tokens over total decode milliseconds
@@ -108,6 +113,7 @@ Layout:
 ```
 src/
   index.ts                 host half: authenticated /dsh-deep-analytics routes (info, activity, cpu)
+  activity.ts              session-log activity collection (query API or on-disk store)
   client/
     index.ts               registrations: sidebar panel, main slot, dictionaries
     AnalyticsSection.tsx   dashboard UI + projection mapping
@@ -121,7 +127,11 @@ src/
 - Daily activity counts `turn/start` events by the host's local calendar day,
   so a turn that starts before midnight and runs past it counts on its start
   day. The activity route rescans session logs behind a 30-second cache, so
-  a just-finished turn can take a moment to appear.
+  a just-finished turn can take a moment to appear. When the session store is
+  scanned directly, per-file results are cached by modification time and size
+  (`~/.dsh/deep-analytics/activity-cache.json`); the first scan reads every
+  log once (a few seconds for a typical store), later scans only changed
+  files.
 - Model attribution follows each session's recorded selection; sessions
   without one group under the default model.
 - Skill names are the configured catalog for a live session (falling back

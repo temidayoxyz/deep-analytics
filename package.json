@@ -1,6 +1,6 @@
 {
   "name": "dsh-deep-analytics",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Deep Analytics - a full usage, activity, cost, and CPU dashboard for DeepSeek Harness (includes the former Deep Statistics plugin)",
   "license": "MIT",
   "engines": {
@@ -61,7 +61,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/stats.test.mjs",
+    "test": "node --test tests/stats.test.mjs tests/activity.test.mjs",
     "prepare": "tsdown"
   },
   "peerDependencies": {

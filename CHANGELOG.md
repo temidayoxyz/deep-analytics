@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+### Added
+
+- **Activity fallback without `sessionQuery`.** The activity route used to
+  fail (503) on profiles without the harness session-log service, silently
+  leaving the heatmap on the coarse session-summary fallback. The host now
+  scans the on-disk session store (`~/.dsh/sessions`) directly: it reads the
+  append-only zstd JSONL logs (v3 and v4), skips torn or corrupt frames
+  without losing the rest of a file, and excludes fork-inherited history
+  (records older than the session's own creation time) so seeded sessions
+  cannot double-count their parent's turns.
+- Per-file scan results are cached by modification time and size in
+  `~/.dsh/deep-analytics/activity-cache.json`, so only changed logs are
+  re-read after the first scan (measured: 3.8 s cold scan of 57 session
+  files, 26 ms cached rescan).
+- Activity days now also carry token totals summed from
+  `assistant/message` usage records, shown in the heatmap tooltip and used
+  as the intensity fallback when a day has no turns.
+- New `src/activity.ts` module (frame reader, record parser, day bucketing,
+  store scan, query collection) with its own test suite: 54 tests total.
+
+### Changed
+
+- The `/dsh-deep-analytics/activity` response includes a `source` field
+  (`session-query` or `session-store`) for diagnostics, and a failing query
+  service now falls back to the store instead of returning 503.
+
 ## 0.3.2 — 2026-12-22
 
 ### Fixed

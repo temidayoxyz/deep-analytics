@@ -10,7 +10,9 @@ projections, computed locally.
   Daily, Weekly, and Monthly views, plus a Cumulative view that lists yearly
   contribution totals starting from 2026. A day counts when at least one
   `turn/start` event was recorded on that local calendar day (excluding
-  fork-inherited prefixes); streaks use the same definition.
+  fork-inherited history); streaks use the same definition. Logs are read
+  through `sessionQuery` when available, or scanned directly from the
+  on-disk session store otherwise (incrementally cached).
 - **Models used** — token share by each session's recorded model selection.
 - **Token timeline and insights** — per-conversation token history and the
   headline numbers in sentences.
