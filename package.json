@@ -1,6 +1,6 @@
 {
   "name": "dsh-deep-analytics",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Deep Analytics - a full usage, activity, cost, and CPU dashboard for DeepSeek Harness (includes the former Deep Statistics plugin)",
   "license": "MIT",
   "engines": {

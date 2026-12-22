@@ -19,8 +19,9 @@ last year.
   tokens, average cache-hit rate, largest conversation, longest task time,
   longest and current day streaks, estimated lifetime cost, and monthly
   budget used, plus configured skills.
-- **Task activity heatmap** (last 52 weeks) with Daily / Weekly / Monthly /
-  Cumulative views over the same daily grid.
+- **Task activity heatmap** — GitHub-style calendar of the last 52 weeks
+  (Daily / Weekly / Monthly), plus a Cumulative view that lists yearly
+  contribution totals starting from 2026.
 - **Models used** — token share by model, from each session's recorded
   model selection.
 - **Skills configured** — the skill names visible to your sessions.
@@ -42,19 +43,25 @@ repository (or a local clone of it), then (re)start the web UI and open
 
 Everything is computed locally from the Harness session projections — turns,
 steps, decode tokens/time, and durations come from each session's recorded
-`sessionStats`; token buckets come from the `tokenUsage` projection. Costs
-are estimates at DeepSeek's standard per-1M-token rates ($0.14 input / $0.014
+`sessionStats`; token buckets come from the `tokenUsage` projection. Daily
+activity comes from the host's `/dsh-deep-analytics/activity` route, which
+reads the local session logs through `sessionQuery` and counts `turn/start`
+events per local calendar day, excluding fork-inherited prefixes. Costs are
+estimates at DeepSeek's standard per-1M-token rates ($0.14 input / $0.014
 cache read / $0.14 cache write / $0.28 output) and should be confirmed
 against your account billing. There are no external calls and no telemetry:
 the panel only talks to its own authenticated host routes (greeting/skills
-info and CPU samples).
+info, activity aggregation, and CPU samples).
 
 Definitions worth knowing:
 
-- **Activity day** — a session counts on its last-updated day when it
-  recorded at least one turn or billed token. Background and subagent
-  sessions are real sessions and count the same way; streaks, months, and
-  the heatmap all use this one definition.
+- **Activity day** — a local calendar day with at least one recorded
+  `turn/start` event, including subagent sessions. Days that only contain
+  settings or other non-turn events stay empty. Fork-inherited event prefixes
+  are skipped so seeded/forked sessions do not double-count the parent's
+  turns. Streaks, the heatmap, and yearly totals all use this one definition;
+  if the activity route is unavailable the panel falls back to the
+  session-summary definition (last-updated day with turns or tokens).
 - **Average tok/s** — total decode tokens over total decode milliseconds
   across all sessions (not an average of per-session speeds).
 - **Largest conversation** — the biggest single-session token total. The
@@ -65,12 +72,13 @@ Definitions worth knowing:
 - **Budget used** is current-month estimated cost over the $10 reference
   target — never lifetime cost, which would pin the bar at 100% forever
   after the first month.
-- **Heatmap intensity** — a day's level (0–4) comes from its work volume
-  (recorded turns, or tokens when no turns) on fixed thresholds (1–2, 3–5,
-  6–12, 13+), so a cell means the same thing in any month instead of being
-  normalized against the busiest day. Weekly and monthly views sum that same
-  daily work by calendar week/month within the window; cells are stepped by
-  calendar days, so DST cannot skip or repeat a date.
+- **Heatmap intensity** — a day's level (0–4) comes from its turn count on
+  fixed thresholds (1–2, 3–5, 6–12, 13+), so a cell means the same thing in
+  any month instead of being normalized against the busiest day. Weekly and
+  monthly views sum that same daily work by calendar week/month within the
+  window; cells are stepped by calendar days, so DST cannot skip or repeat a
+  date. The Cumulative view lists yearly totals starting at 2026, with the
+  current year marked “(so far)”.
 
 ## Configuration
 
@@ -80,10 +88,11 @@ skill list come from the host's own registries.
 ## Privacy
 
 All data stays on your machine: projections are read through the standard
-client sessions service, and the host routes (`/dsh-deep-analytics/info` and
-`/dsh-deep-analytics/cpu`) are behind the same authentication as the rest of
-the UI. The plugin makes no network requests of its own (icons are inline
-SVG; there are no CDN dependencies).
+client sessions service, session logs are scanned on the host for activity
+aggregation, and the host routes (`/dsh-deep-analytics/info`,
+`/dsh-deep-analytics/activity`, and `/dsh-deep-analytics/cpu`) are behind the
+same authentication as the rest of the UI. The plugin makes no network
+requests of its own (icons are inline SVG; there are no CDN dependencies).
 
 ## Development
 
@@ -98,7 +107,7 @@ Layout:
 
 ```
 src/
-  index.ts                 host half: authenticated /dsh-deep-analytics/info route
+  index.ts                 host half: authenticated /dsh-deep-analytics routes (info, activity, cpu)
   client/
     index.ts               registrations: sidebar panel, main slot, dictionaries
     AnalyticsSection.tsx   dashboard UI + projection mapping
@@ -109,9 +118,10 @@ src/
 
 ## Limitations
 
-- Activity is attributed to a session's last-updated day, so a long-running
-  session colors only the day it last changed — the heatmap is a record of
-  session activity, not a per-turn journal.
+- Daily activity counts `turn/start` events by the host's local calendar day,
+  so a turn that starts before midnight and runs past it counts on its start
+  day. The activity route rescans session logs behind a 30-second cache, so
+  a just-finished turn can take a moment to appear.
 - Model attribution follows each session's recorded selection; sessions
   without one group under the default model.
 - Skill names are the configured catalog for a live session (falling back

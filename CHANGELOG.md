@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.2 — 2026-12-22
+
+### Fixed
+
+- **The heatmap now reflects real DeepSeek Harness activity.** It used to
+  color each session's last-updated day, which lit days with no work and
+  missed days inside multi-day sessions. A new authenticated host route,
+  `/dsh-deep-analytics/activity`, reads local session logs through
+  `sessionQuery`, counts `turn/start` events per local calendar day
+  (including subagent sessions), skips fork-inherited prefixes so seeded
+  sessions cannot double-count the parent's history, and reports distinct
+  sessions per day. Days with only settings or non-turn events stay empty.
+  Streaks and the heatmap share this data; if the route is unavailable the
+  panel falls back to the session-summary definition.
+- **Heatmap no longer overflows the dashboard.** The 52-week grid now uses
+  fixed-size cells with an aligned month header, weekday rows (Mon/Wed/Fri),
+  and a dedicated horizontal scroll frame, so narrow panels scroll inside the
+  card instead of pushing content past the page edges.
+- **Cumulative view is now yearly.** Instead of a running total over the last
+  52 weeks, Cumulative lists contribution totals per year starting from 2026
+  (ascending), with active-day counts and “(so far)” on the current year.
+
+### Added
+
+- GitHub-style week-column/day-row calendar layout with month spans that stay
+  within the grid.
+- Tests for per-day turn extraction, fork-prefix exclusion, yearly totals,
+  month spans, and the activity host route (43 tests total).
+
 ## 0.2.0 — 2026-12-15
 
 Ecosystem quality overhaul (branch `ecosystem-overhaul`).
