@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { activeConversations, bucketsOf, costOf, currentStreak, dayKey, formatMs, formatTokens, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, sessionTimeOf, totalTokens as bucketTotal } from './stats.ts'
+import { activeConversations, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, formatMs, formatTokens, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, sessionTimeOf, totalTokens as bucketTotal, weekKey, workOf } from './stats.ts'
 import type {
   ClientContextLike,
   LocaleSeat,
@@ -254,64 +254,58 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
   const latestCpu = cpu?.samples?.length ? cpu.samples[cpu.samples.length - 1] : null
   const recentCpu = (cpu?.samples ?? []).slice(-60)
 
-  // heatmap (last 52 weeks)
-  const countsByDay: Record<string, number> = {}
-  active.forEach((c) => {
-    const k = dayKey(c.time)
-    countsByDay[k] = (countsByDay[k] ?? 0) + 1
+  // heatmap (last 52 weeks): one calendar-day grid, four readings of it.
+  // Intensity encodes work volume (turns, else tokens) on a fixed ladder so a
+  // cell means the same thing in any month; day stepping is calendar-based so
+  // a DST transition cannot skip or repeat a date.
+  const byDay = dayActivity(conversations)
+  const cells = dayWindow(Date.now(), 52 * 7).map((date) => {
+    const day = byDay.get(date) ?? { sessions: 0, turns: 0, tokens: 0 }
+    const work = workOf(day)
+    return { date, sessions: day.sessions, turns: day.turns, tokens: day.tokens, work, level: activityLevel(work) }
   })
-  const maxDayCount = Math.max(1, ...Object.values(countsByDay))
-  const today = new Date()
-  const cells: { date: string; count: number; level: number }[] = []
-  for (let i = 52 * 7 - 1; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 86_400_000)
-    const k = dayKey(d.getTime())
-    const count = countsByDay[k] ?? 0
-    const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / maxDayCount) * 4))
-    cells.push({ date: k, count, level })
+  const cellTime = (cell: { date: string }): number => new Date(`${cell.date}T12:00:00`).getTime()
+
+  const weekTotals: Record<string, number> = {}
+  const monthTotals: Record<string, number> = {}
+  for (const cell of cells) {
+    const ts = cellTime(cell)
+    weekTotals[weekKey(ts)] = (weekTotals[weekKey(ts)] ?? 0) + cell.work
+    monthTotals[monthKey(ts)] = (monthTotals[monthKey(ts)] ?? 0) + cell.work
   }
 
-  const weekCounts = Array(53).fill(0);
-  cells.forEach((cell, idx) => { weekCounts[Math.floor(idx / 7)] += cell.count; });
-  const maxWeekCount = Math.max(1, ...weekCounts);
-
-  const monthCounts = Array(12).fill(0);
-  active.forEach((c) => { monthCounts[new Date(c.time).getMonth()] += 1; });
-  const maxMonthCount = Math.max(1, ...monthCounts);
-
-  let cumulativeRunning = 0;
-  const cumulativeDayCounts = cells.map((cell) => {
-    cumulativeRunning += cell.count;
-    return cumulativeRunning;
-  });
-  const cumulativeTotal = cumulativeDayCounts.length ? cumulativeDayCounts[cumulativeDayCounts.length - 1] : 1;
-
-  const months = monthCounts.map((count, idx) => ({ label: new Date(2024, idx, 1).toLocaleString('en', { month: 'short' }), count, level: count === 0 ? 0 : Math.min(4, Math.ceil((count / maxMonthCount) * 4)) }));
-  const monthLabels = Array(53).fill('');
-  let previousMonth = '';
-  for (let w = 0; w < 53; w++) {
-    const weekStart = new Date(today.getTime() - (52 - w) * 7 * 86400000);
-    const label = weekStart.toLocaleString('en', { month: 'short' });
-    if (label !== previousMonth) { monthLabels[w] = label; previousMonth = label; }
+  let cumulativeRunning = 0
+  const cumulativeByDay: Record<string, number> = {}
+  for (const cell of cells) {
+    cumulativeRunning += cell.work
+    cumulativeByDay[cell.date] = cumulativeRunning
   }
 
-  const maxDayLevel = Math.max(1, ...cells.map((x) => x.count));
-  const activityCells = cells.map((cell, idx) => {
-    const weekCount = weekCounts[Math.floor(idx / 7)];
-    const monthCount = monthCounts[new Date(cell.date + 'T00:00:00').getMonth()];
-    const cumulativeCount = cumulativeDayCounts[idx];
-    let count = cell.count;
-    let maxForLevel = maxDayLevel;
-    if (activityFilter === 'weekly') { count = weekCount; maxForLevel = maxWeekCount; }
-    if (activityFilter === 'monthly') { count = monthCount; maxForLevel = maxMonthCount; }
-    if (activityFilter === 'cumulative') { count = cumulativeCount; maxForLevel = cumulativeTotal; }
-    const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / maxForLevel) * 4));
-    return { ...cell, count, level };
-  });
+  const activityCells = cells.map((cell) => {
+    const ts = cellTime(cell)
+    const work = activityFilter === 'daily' ? cell.work
+      : activityFilter === 'weekly' ? weekTotals[weekKey(ts)] ?? 0
+        : activityFilter === 'monthly' ? monthTotals[monthKey(ts)] ?? 0
+          : cumulativeByDay[cell.date] ?? 0
+    return { ...cell, count: work, level: activityLevel(work) }
+  })
 
-  const activeCells = activityCells;
-  const activeColumns = 53;
-  const activeAspect = '1 / 1';
+  // Month labels: the month of the first-row day under each column.
+  const months = Object.entries(monthTotals)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, work]) => ({ label: new Date(`${key}-01T12:00:00`).toLocaleString('en', { month: 'short' }), work }))
+  const monthLabels = Array(53).fill('')
+  let previousMonth = ''
+  for (let column = 0; column < 53; column++) {
+    const cell = cells[column]
+    if (!cell) continue
+    const label = new Date(`${cell.date}T12:00:00`).toLocaleString('en', { month: 'short' })
+    if (label !== previousMonth) { monthLabels[column] = label; previousMonth = label }
+  }
+
+  const activeCells = activityCells
+  const activeColumns = 53
+  const activeAspect = '1 / 1'
 
   const skills: string[] = info?.skills ?? []
   const name = info?.name ? info.name : t('user.fallback')
@@ -399,7 +393,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
                   key={idx}
                   className={`da-heatmap-cell ${cell.level > 0 ? `l${cell.level}` : ''}`}
                   style={{ aspectRatio: activeAspect }}
-                  title={`${cell.label ?? cell.date ?? idx}: ${cell.count}`}
+                  title={`${cell.date} · ${t('heatmap.tip.sessions', { count: cell.sessions })} · ${t('heatmap.tip.turns', { count: cell.turns })} · ${t('heatmap.tip.tokens', { count: formatTokens(cell.tokens) })}`}
                 />
               ))}
             </div>
@@ -411,7 +405,7 @@ export function AnalyticsSection({ t, sessions }: AnalyticsSectionProps) {
               </div>
             )}
             {activityFilter === 'monthly' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, marginTop: 4, fontSize: 10, opacity: 0.65 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${months.length}, 1fr)`, gap: 3, marginTop: 4, fontSize: 10, opacity: 0.65 }}>
                 {months.map((m: any, idx: number) => (
                   <div key={idx} style={{ textAlign: 'center' }}>{m.label}</div>
                 ))}

@@ -58,6 +58,9 @@ export const en = {
   'skills.empty': 'No skill data yet.',
   'timeline.empty': 'No token usage data yet.',
   'activity.empty': 'No activity yet.',
+  'heatmap.tip.sessions': '{count} sessions',
+  'heatmap.tip.turns': '{count} turns',
+  'heatmap.tip.tokens': '{count} tokens',
   // Merged from Deep Statistics.
   'card.cost': 'Estimated cost',
   'card.cost.sub': 'at standard DeepSeek rates',
@@ -137,6 +140,9 @@ export const zh: Record<DeepAnalyticsKey, string> = {
   'skills.empty': '暂无技能数据。',
   'timeline.empty': '暂无 Token 用量数据。',
   'activity.empty': '暂无活跃。',
+  'heatmap.tip.sessions': '{count} 个会话',
+  'heatmap.tip.turns': '{count} 轮',
+  'heatmap.tip.tokens': '{count} Token',
   // 合并自 Deep Statistics。
   'card.cost': '预估成本',
   'card.cost.sub': '按 DeepSeek 标准价格',

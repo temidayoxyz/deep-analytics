@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { activeConversations, activityDays, bucketsOf, costOf, currentStreak, dayKey, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthStartMs, sessionTimeOf, totalTokens } from '../src/client/stats.ts'
+import { activeConversations, activityDays, activityLevel, bucketsOf, costOf, currentStreak, dayActivity, dayKey, dayWindow, daysBefore, formatMs, formatTokens, isActiveConversation, longestStreak, money, MONTHLY_BUDGET_USD, monthlyCost, monthKey, monthStartMs, sessionTimeOf, totalTokens, weekKey, workOf } from '../src/client/stats.ts'
 
 const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime()
 const key = (y, m, d) => dayKey(local(y, m, d))
@@ -87,6 +87,86 @@ describe('activity definition', () => {
     assert.equal(activeConversations(list).length, 2)
     assert.deepEqual(activityDays(list), [key(2026, 3, 9), key(2026, 3, 10)])
     assert.equal(currentStreak(activityDays(list), t), 2)
+  })
+})
+
+describe('activity intensity', () => {
+  test('activityLevel uses one fixed ladder for every view', () => {
+    assert.equal(activityLevel(0), 0)
+    assert.equal(activityLevel(-5), 0)
+    assert.equal(activityLevel(NaN), 0)
+    assert.equal(activityLevel(1), 1)
+    assert.equal(activityLevel(2), 1)
+    assert.equal(activityLevel(3), 2)
+    assert.equal(activityLevel(5), 2)
+    assert.equal(activityLevel(6), 3)
+    assert.equal(activityLevel(12), 3)
+    assert.equal(activityLevel(13), 4)
+    assert.equal(activityLevel(1000), 4)
+  })
+
+  test('workOf prefers recorded turns and falls back to tokens', () => {
+    assert.equal(workOf({ sessions: 1, turns: 4, tokens: 99 }), 4)
+    assert.equal(workOf({ sessions: 1, turns: 0, tokens: 99 }), 99)
+  })
+
+  test('dayActivity aggregates the active sessions of each day', () => {
+    const list = [
+      { time: local(2026, 3, 10), turns: 2, tokens: 10 },
+      { time: local(2026, 3, 10, 18), turns: 1, tokens: 5 },
+      { time: local(2026, 3, 9), turns: 0, tokens: 7 },
+      { time: local(2026, 3, 8), turns: 0, tokens: 0 },
+      { time: 0, turns: 3, tokens: 3 },
+    ]
+    const byDay = dayActivity(list)
+    assert.deepEqual([...byDay.keys()], [key(2026, 3, 10), key(2026, 3, 9)])
+    assert.deepEqual(byDay.get(key(2026, 3, 10)), { sessions: 2, turns: 3, tokens: 15 })
+    assert.deepEqual(byDay.get(key(2026, 3, 9)), { sessions: 1, turns: 0, tokens: 7 })
+  })
+})
+
+describe('day window', () => {
+  const now = local(2026, 3, 10, 9)
+
+  test('daysBefore steps whole calendar days', () => {
+    assert.equal(dayKey(daysBefore(now, 0)), key(2026, 3, 10))
+    assert.equal(dayKey(daysBefore(now, 1)), key(2026, 3, 9))
+    assert.equal(dayKey(daysBefore(now, 31)), key(2026, 2, 7))
+  })
+
+  test('dayWindow is oldest-first, ends today, and has no duplicates', () => {
+    const window = dayWindow(now, 364)
+    assert.equal(window.length, 364)
+    assert.equal(window[window.length - 1], key(2026, 3, 10))
+    assert.equal(window[0], dayKey(daysBefore(now, 363)))
+    // Duplicates are exactly what fixed-24h subtraction produces across a
+    // DST transition; calendar stepping must never repeat a date.
+    assert.equal(new Set(window).size, 364)
+  })
+})
+
+describe('week and month keys', () => {
+  test('weekKey aligns to the week start', () => {
+    const ts = local(2026, 3, 10)
+    const d = new Date(ts)
+    const mondayDiff = (d.getDay() - 1 + 7) % 7
+    const monday = new Date(ts)
+    monday.setDate(d.getDate() - mondayDiff)
+    assert.equal(weekKey(ts), dayKey(monday.getTime()))
+
+    // A Sunday is its own week start in Sunday mode but closes the prior
+    // Monday-start week.
+    const sunday = new Date(ts)
+    sunday.setDate(d.getDate() + (7 - d.getDay()) % 7)
+    assert.equal(weekKey(sunday.getTime(), 0), dayKey(sunday.getTime()))
+    const sundayMonday = new Date(sunday)
+    sundayMonday.setDate(sunday.getDate() - 6)
+    assert.equal(weekKey(sunday.getTime(), 1), dayKey(sundayMonday.getTime()))
+  })
+
+  test('monthKey is YYYY-MM', () => {
+    assert.equal(monthKey(local(2026, 3, 10)), '2026-03')
+    assert.equal(monthKey(local(2026, 12, 1)), '2026-12')
   })
 })
 

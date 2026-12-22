@@ -192,3 +192,77 @@ export function monthlyCost(
 export function money(value: number): string {
   return `$${value.toFixed(4)}`
 }
+
+/** One day's recorded work for the activity views. */
+export interface DayActivity {
+  sessions: number
+  turns: number
+  tokens: number
+}
+
+/** Work units a day contributes: recorded turns, or tokens when no turns. */
+export function workOf(day: DayActivity): number {
+  return day.turns > 0 ? day.turns : day.tokens
+}
+
+/** Fixed ladder thresholds on work units: 1-2, 3-5, 6-12, 13+. */
+const ACTIVITY_THRESHOLDS = [1, 3, 6, 13] as const
+
+/**
+ * Fixed intensity level (0-4) for a day's work. Fixed thresholds keep a cell
+ * meaning the same thing over time; normalizing to the busiest day would dim
+ * everything else permanently and make cells incomparable between months.
+ */
+export function activityLevel(work: number): number {
+  if (!Number.isFinite(work) || work <= 0) return 0
+  let level = 0
+  for (const threshold of ACTIVITY_THRESHOLDS) if (work >= threshold) level += 1
+  return Math.min(4, level)
+}
+
+/** Aggregate activity-gated conversations into per-day work. */
+export function dayActivity(list: readonly ActivityConversation[]): Map<string, DayActivity> {
+  const byDay = new Map<string, DayActivity>()
+  for (const conversation of activeConversations(list)) {
+    const key = dayKey(conversation.time)
+    const day = byDay.get(key) ?? { sessions: 0, turns: 0, tokens: 0 }
+    day.sessions += 1
+    day.turns += conversation.turns
+    day.tokens += conversation.tokens
+    byDay.set(key, day)
+  }
+  return byDay
+}
+
+/**
+ * The instant `days` before `nowMs`, stepped in whole calendar days at local
+ * noon. Fixed 24h subtraction can skip or repeat a local date across a DST
+ * transition; calendar arithmetic cannot.
+ */
+export function daysBefore(nowMs: number, days: number): number {
+  const d = new Date(nowMs)
+  d.setHours(12, 0, 0, 0)
+  d.setDate(d.getDate() - days)
+  return d.getTime()
+}
+
+/** The last `days` local dates ending at `nowMs`, oldest first, unique. */
+export function dayWindow(nowMs: number, days: number): string[] {
+  const keys: string[] = []
+  for (let i = days - 1; i >= 0; i--) keys.push(dayKey(daysBefore(nowMs, i)))
+  return keys
+}
+
+/** Local-calendar week key: the `YYYY-MM-DD` of the week's start day. */
+export function weekKey(ts: number, weekStartsOn: 0 | 1 = 1): string {
+  const d = startOfDay(ts)
+  const diff = (d.getDay() - weekStartsOn + 7) % 7
+  d.setDate(d.getDate() - diff)
+  return dayKey(d.getTime())
+}
+
+/** Local-calendar month key (`YYYY-MM`). */
+export function monthKey(ts: number): string {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}

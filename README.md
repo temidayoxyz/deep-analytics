@@ -65,6 +65,12 @@ Definitions worth knowing:
 - **Budget used** is current-month estimated cost over the $10 reference
   target — never lifetime cost, which would pin the bar at 100% forever
   after the first month.
+- **Heatmap intensity** — a day's level (0–4) comes from its work volume
+  (recorded turns, or tokens when no turns) on fixed thresholds (1–2, 3–5,
+  6–12, 13+), so a cell means the same thing in any month instead of being
+  normalized against the busiest day. Weekly and monthly views sum that same
+  daily work by calendar week/month within the window; cells are stepped by
+  calendar days, so DST cannot skip or repeat a date.
 
 ## Configuration
 
